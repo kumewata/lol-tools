@@ -16,15 +16,14 @@ type ReviewRow = {
   camp: Camp;
   kill: number | null;
   seek: number | null;
-  leave_start: number | null;
+  hit: number | null;
   attack_start: number | null;
-  movement: number | null;
-  combat: number | null;
+  leave_start: number | null;
+  travel: number | null;
+  fight: number | null;
 };
 type ReviewView = {
   trial_id: number;
-  route_name: string;
-  status: Status;
   recording: { id: string; video_path: string; started_at_ms: number } | null;
   rows: ReviewRow[];
   recordings_dir: string | null;
@@ -87,18 +86,23 @@ function render(v: ReviewView) {
   video.hidden = !v.recording;
   $("review-rows").innerHTML = `<table>
     <thead><tr>
-      <th>キャンプ</th><th>撃破</th><th title="D キー">離脱開始</th><th title="A キー">殴り始め</th>
-      <th title="離脱開始から殴り始めまで">移動</th><th title="殴り始めから撃破まで">戦闘</th>
+      <th>キャンプ</th><th>撃破</th>
+      <th title="体力が下がり始めた時刻（自動検知）">被弾開始</th>
+      <th title="A キーで打った印。あれば被弾開始の代わりに移動・戦闘に使う">殴り始め</th>
+      <th title="前の撃破から殴り始め（印がなければ被弾開始）まで">移動</th>
+      <th title="殴り始め（印がなければ被弾開始）から撃破まで">戦闘</th>
+      <th title="D キーで打った印。前のキャンプを離れ始めた時刻">離脱開始</th>
     </tr></thead>
     <tbody>${v.rows
       .map(
-        (r) => `<tr${r.seek === null ? "" : ` class="seekable" data-seek="${r.seek}" title="撃破の少し前から再生"`}>
+        (r) => `<tr${r.seek === null ? "" : ` class="seekable" data-seek="${r.seek}" title="被弾開始（印があれば殴り始め）の少し前か、撃破の 5 秒前から再生"`}>
           <td>${CAMP_LABELS[r.camp]}</td>
           <td>${clock(r.kill)}</td>
+          <td class="sub">${clock(r.hit)}</td>
+          <td>${clock(r.attack_start)}</td>
+          <td>${duration(r.travel)}</td>
+          <td>${duration(r.fight)}</td>
           <td class="sub">${clock(r.leave_start)}</td>
-          <td class="sub">${clock(r.attack_start)}</td>
-          <td>${duration(r.movement)}</td>
-          <td>${duration(r.combat)}</td>
         </tr>`,
       )
       .join("")}</tbody>

@@ -107,8 +107,9 @@ impl App {
             hits: &[],
         });
         let kills: Vec<f64> = trial.kills.iter().map(|k| k - trial.started_at).collect();
+        // Attack-start marks set on the recording take the place of hits.
         let hits: Vec<Option<f64>> = trial
-            .hits
+            .fight_starts()
             .iter()
             .map(|h| h.map(|h| h - trial.started_at))
             .collect();
