@@ -110,6 +110,93 @@ pub fn trial_span(
     })
 }
 
+/// Smallest trial id that is a launch time in ms (2001-09-09). Trial ids start
+/// at the app's launch time (see `App::new`); smaller ones carry no time.
+const MIN_ID_MS: u64 = 1_000_000_000_000;
+
+/// When a trial took place on the wall clock, in ms since the Unix epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct TrialTime {
+    /// The start or, when it was not saved, the earliest it can be.
+    pub from_ms: u64,
+    /// The latest the start can be (the start itself when known), `None`
+    /// when nothing later bounds it.
+    pub to_ms: Option<u64>,
+    /// The start was not saved, so `from_ms`..`to_ms` is bounded from the
+    /// app's launch and the other trials.
+    pub estimated: bool,
+    /// In-game seconds from the start to the last kill.
+    pub length_s: Option<f64>,
+}
+
+/// Wall-clock start of `trial`: the saved one, or read off its recording
+/// (the linked one, else the one it matches).
+fn known_start_ms(trial: &Trial, recordings: &[Recording]) -> Option<u64> {
+    trial.started_at_ms.or_else(|| {
+        let r = match &trial.recording {
+            Some(id) => recordings.iter().find(|r| &r.id == id)?,
+            None => recording::find_for_trial(
+                recordings,
+                Some(trial.id),
+                trial.started_at,
+                &trial.kills,
+            )?,
+        };
+        let v = r.video_at(trial.started_at)?;
+        Some(r.started_at_ms + (v * 1000.0) as u64)
+    })
+}
+
+/// When `trial` took place. A trial saved without its start is bounded:
+/// it began after the app's launch (its id) and after every earlier trial in
+/// `trials` (store order) whose start is known, and before every later one.
+pub fn trial_time(trials: &[Trial], trial: &Trial, recordings: &[Recording]) -> Option<TrialTime> {
+    let length_s = trial.kills.last().map(|k| k - trial.started_at);
+    if let Some(ms) = known_start_ms(trial, recordings) {
+        return Some(TrialTime {
+            from_ms: ms,
+            to_ms: Some(ms),
+            estimated: false,
+            length_s,
+        });
+    }
+    let i = trials.iter().position(|t| t.id == trial.id)?;
+    let launch = (trial.id >= MIN_ID_MS).then_some(trial.id);
+    let from_ms = trials[..i]
+        .iter()
+        .filter_map(|t| known_start_ms(t, recordings))
+        .chain(launch)
+        .max()?;
+    let to_ms = trials[i + 1..]
+        .iter()
+        .filter_map(|t| known_start_ms(t, recordings))
+        .filter(|&ms| ms >= from_ms)
+        .min();
+    Some(TrialTime {
+        from_ms,
+        to_ms,
+        estimated: true,
+        length_s,
+    })
+}
+
+/// The recordings closest to `at_ms`: the last one started at or before it
+/// and the first one started after it.
+pub fn nearby_recordings(
+    recordings: &[Recording],
+    at_ms: u64,
+) -> (Option<&Recording>, Option<&Recording>) {
+    let before = recordings
+        .iter()
+        .filter(|r| r.started_at_ms <= at_ms)
+        .max_by_key(|r| r.started_at_ms);
+    let after = recordings
+        .iter()
+        .filter(|r| r.started_at_ms > at_ms)
+        .min_by_key(|r| r.started_at_ms);
+    (before, after)
+}
+
 /// Recordings, read once and kept until the user asks to read them again.
 #[derive(Default)]
 pub struct ReviewState {
@@ -142,6 +229,7 @@ pub struct TrialSummary {
     kills: usize,
     camps: usize,
     last_kill: Option<f64>,
+    started_at_ms: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -149,6 +237,31 @@ pub struct RecordingView {
     id: String,
     video_path: PathBuf,
     started_at_ms: u64,
+}
+
+/// When a recording ran, to show around a trial that has none.
+#[derive(Serialize)]
+pub struct RecordingTimes {
+    id: String,
+    started_at_ms: u64,
+    ended_at_ms: u64,
+}
+
+impl From<&Recording> for RecordingTimes {
+    fn from(r: &Recording) -> Self {
+        Self {
+            id: r.id.clone(),
+            started_at_ms: r.started_at_ms,
+            ended_at_ms: r.started_at_ms + r.duration_ms,
+        }
+    }
+}
+
+/// The recordings just before and after a trial with no recording.
+#[derive(Serialize)]
+pub struct Nearby {
+    before: Option<RecordingTimes>,
+    after: Option<RecordingTimes>,
 }
 
 #[derive(Serialize)]
@@ -162,6 +275,9 @@ pub struct ReviewView {
     reference_name: Option<String>,
     /// Where recordings were looked for, to explain a missing one.
     recordings_dir: Option<PathBuf>,
+    trial_time: Option<TrialTime>,
+    /// Set when no recording was found: the ones around the trial's time.
+    nearby: Option<Nearby>,
 }
 
 type Apps<'a> = State<'a, Mutex<crate::App>>;
@@ -189,6 +305,7 @@ pub fn review_trials(app: Apps) -> Result<Vec<TrialSummary>, String> {
                 kills: t.kills.len(),
                 camps: route.map_or(t.kills.len(), |r| r.camps.len()),
                 last_kill: t.kills.last().map(|k| k - t.started_at),
+                started_at_ms: t.started_at_ms,
             }
         })
         .collect())
@@ -235,6 +352,17 @@ fn with_trial(
         app.save();
     }
     let next = next_start(&app.store.trials, &trial);
+    let time = trial_time(&app.store.trials, &trial, recordings);
+    let nearby = match (recording, time) {
+        (None, Some(time)) => {
+            let (before, after) = nearby_recordings(recordings, time.from_ms);
+            Some(Nearby {
+                before: before.map(RecordingTimes::from),
+                after: after.map(RecordingTimes::from),
+            })
+        }
+        _ => None,
+    };
     let camps = app
         .store
         .route(&trial.route_id)
@@ -252,6 +380,8 @@ fn with_trial(
             started_at_ms: r.started_at_ms,
         }),
         recordings_dir: recordings_dir(handle),
+        trial_time: time,
+        nearby,
     })
 }
 
@@ -313,6 +443,7 @@ mod tests {
             id: 1,
             route_id: "blue-6".into(),
             started_at: 100.0,
+            started_at_ms: None,
             kills: vec![180.0, 200.0],
             hits: vec![Some(157.0), None],
             status: TrialStatus::Completed,
@@ -385,6 +516,94 @@ mod tests {
         // The next trial began at a lower gameTime, so it is another game.
         assert_eq!(next_start(&trials, &trials[1]), None);
         assert_eq!(next_start(&trials, &trials[2]), None);
+    }
+
+    fn rec_at(id: &str, started_at_ms: u64, duration_ms: u64) -> Recording {
+        Recording {
+            id: id.into(),
+            started_at_ms,
+            duration_ms,
+            ..recording()
+        }
+    }
+
+    #[test]
+    fn nearby_recordings_are_the_last_before_and_the_first_after() {
+        // Out of order on purpose.
+        let recs = [
+            rec_at("late", 9_000, 100),
+            rec_at("a", 1_000, 100),
+            rec_at("b", 3_000, 100),
+            rec_at("c", 6_000, 100),
+        ];
+        let ids = |(b, a): (Option<&Recording>, Option<&Recording>)| {
+            (b.map(|r| r.id.clone()), a.map(|r| r.id.clone()))
+        };
+        let pair = |b: Option<&str>, a: Option<&str>| (b.map(String::from), a.map(String::from));
+        assert_eq!(
+            ids(nearby_recordings(&recs, 4_000)),
+            pair(Some("b"), Some("c"))
+        );
+        // A recording starting exactly then counts as before (it may cover it).
+        assert_eq!(
+            ids(nearby_recordings(&recs, 6_000)),
+            pair(Some("c"), Some("late"))
+        );
+        assert_eq!(ids(nearby_recordings(&recs, 500)), pair(None, Some("a")));
+        assert_eq!(
+            ids(nearby_recordings(&recs, 10_000)),
+            pair(Some("late"), None)
+        );
+        assert_eq!(ids(nearby_recordings(&[], 10_000)), pair(None, None));
+    }
+
+    #[test]
+    fn trial_time_is_saved_or_bounded_by_launch_and_other_trials() {
+        let launch = 1_795_919_037_198;
+        let t = |id, started_at_ms, recording: Option<&str>| Trial {
+            id,
+            started_at_ms,
+            recording: recording.map(Into::into),
+            ..trial(Vec::new())
+        };
+        // Starts at raw gameTime 100, which the recording shows at 99.3 s.
+        let recs = [rec_at("r", launch + 600_000, 400_000)];
+        let trials = [
+            t(launch, None, None),
+            t(launch + 1, Some(launch + 300_000), None),
+            t(launch + 2, None, None),
+            t(launch + 3, None, Some("r")),
+            t(launch + 4, None, None),
+        ];
+        let time = |i: usize| trial_time(&trials, &trials[i], &recs).unwrap();
+        // No saved start: after the launch, before the next known start.
+        assert_eq!(
+            time(0),
+            TrialTime {
+                from_ms: launch,
+                to_ms: Some(launch + 300_000),
+                estimated: true,
+                length_s: Some(100.0),
+            }
+        );
+        assert_eq!(
+            (time(1).from_ms, time(1).to_ms, time(1).estimated),
+            (launch + 300_000, Some(launch + 300_000), false)
+        );
+        // Between a saved start and one read off a linked recording.
+        assert_eq!(
+            (time(2).from_ms, time(2).to_ms, time(2).estimated),
+            (launch + 300_000, Some(launch + 699_300), true)
+        );
+        assert_eq!(
+            (time(3).from_ms, time(3).estimated),
+            (launch + 699_300, false)
+        );
+        // Nothing after it is known.
+        assert_eq!((time(4).from_ms, time(4).to_ms), (launch + 699_300, None));
+        // A test-sized id is not a time, and nothing else bounds it.
+        let lone = [t(7, None, None)];
+        assert_eq!(trial_time(&lone, &lone[0], &[]), None);
     }
 
     fn close(a: Option<f64>, b: f64) -> bool {

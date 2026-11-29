@@ -35,6 +35,21 @@ export const STATUS_LABELS: Record<Status, string> = {
   aborted: "中断",
 };
 
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Local "11:24" of a wall-clock time in ms since the Unix epoch. */
+export function hourMinute(ms: number): string {
+  const d = new Date(ms);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Local "11/29 11:24", or "日時不明" for a trial saved before its start was kept. */
+export function dateTime(ms: number | null | undefined): string {
+  if (ms == null) return "日時不明";
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}/${d.getDate()} ${hourMinute(ms)}`;
+}
+
 export function clock(seconds: number | null): string {
   if (seconds === null) return "--:--.-";
   // Round first so 119.96 reads 2:00.0, not 1:60.0 (which parses back as an error).

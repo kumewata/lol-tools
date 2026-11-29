@@ -8,6 +8,7 @@ import {
   CAMP_LABELS,
   STATUS_LABELS,
   clock,
+  dateTime,
   deltaSummary,
   escapeHtml,
   splitTable,
@@ -27,6 +28,7 @@ type TrialView = {
   id: number;
   route_id: string;
   started_at: number;
+  started_at_ms: number | null;
   kills: number[];
   hits: (number | null)[];
   status: Status;
@@ -147,7 +149,7 @@ function render(s: Snapshot) {
     ? s.history
         .map(
           (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
-            <summary>${[STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows)].filter(Boolean).join(" ・ ")}${
+            <summary>${[dateTime(t.started_at_ms), STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows)].filter(Boolean).join(" ・ ")}${
               t.status === "in_progress"
                 ? ""
                 : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`

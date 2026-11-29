@@ -186,6 +186,19 @@ impl Tracker {
             || starting_gold
     }
 
+    /// Notes the wall-clock start of the running trial once: `now_ms` is when
+    /// the latest sample was read, so the start is that minus the game time
+    /// since the trial began.
+    pub fn stamp_start(&mut self, now_ms: u64) {
+        let (Some(trial), Some(p)) = (self.current.as_mut(), self.prev) else {
+            return;
+        };
+        if trial.started_at_ms.is_none() {
+            let since_ms = ((p.game_time - trial.started_at).max(0.0) * 1000.0) as u64;
+            trial.started_at_ms = Some(now_ms.saturating_sub(since_ms));
+        }
+    }
+
     /// The game went away (closed, loading screen). Closes the trial.
     pub fn disconnect(&mut self) -> Option<Trial> {
         self.prev = None;
@@ -245,6 +258,7 @@ impl Tracker {
             id: self.next_id,
             route_id: self.route_id.clone(),
             started_at: game_time,
+            started_at_ms: None,
             kills: Vec::new(),
             hits: Vec::new(),
             status: TrialStatus::InProgress,
@@ -319,6 +333,24 @@ mod tests {
             t.feed(s(g, gold, level, cs));
             g += 0.25;
         }
+    }
+
+    #[test]
+    fn stamps_the_wall_clock_start_once_per_trial() {
+        let mut t = tracker(2);
+        t.stamp_start(5_000);
+        assert!(t.current().is_none());
+        t.feed(s(10.0, 500.0, 1, 0));
+        t.feed(s(10.5, 500.0, 1, 0));
+        t.stamp_start(1_000_500);
+        assert_eq!(t.current().unwrap().started_at_ms, Some(1_000_000));
+        t.feed(s(11.0, 500.0, 1, 0));
+        t.stamp_start(1_001_000);
+        assert_eq!(t.current().unwrap().started_at_ms, Some(1_000_000));
+        // A practice-tool reset starts a new trial with its own start.
+        t.feed(s(2.0, 500.0, 1, 0));
+        t.stamp_start(1_002_000);
+        assert_eq!(t.current().unwrap().started_at_ms, Some(1_002_000));
     }
 
     #[test]

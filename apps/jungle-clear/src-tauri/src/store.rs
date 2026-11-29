@@ -148,6 +148,7 @@ mod tests {
             id,
             route_id: "red-6".into(),
             started_at: 0.0,
+            started_at_ms: None,
             kills: vec![100.0],
             hits: vec![Some(90.0)],
             status,
@@ -192,6 +193,31 @@ mod tests {
         assert_eq!(reference.kills, [80.0, 95.5]);
         assert!(reference.fight_starts.is_empty());
         assert!(path.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn loads_trials_saved_before_their_wall_clock_start() {
+        let dir =
+            std::env::temp_dir().join(format!("jungle-clear-old-trial-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.json");
+        fs::write(
+            &path,
+            r#"{"trials":[{"id":1795919037198,"route_id":"blue-6","started_at":0.3,
+                "kills":[80.0],"hits":[null],"status":"completed","marks":[],"recording":null}]}"#,
+        )
+        .unwrap();
+        let mut store = Store::load(&path);
+        assert_eq!(store.trials.len(), 1);
+        assert_eq!(store.trials[0].started_at_ms, None);
+        // Saving and loading again keeps the new field.
+        store.trials[0].started_at_ms = Some(1_795_919_100_000);
+        store.save(&path).unwrap();
+        assert_eq!(
+            Store::load(&path).trials[0].started_at_ms,
+            Some(1_795_919_100_000)
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

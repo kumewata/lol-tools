@@ -65,6 +65,10 @@ pub struct Trial {
     pub id: u64,
     pub route_id: String,
     pub started_at: f64,
+    /// Wall-clock time the trial started, milliseconds since the Unix epoch
+    /// (UTC). Trials saved before this field have `None`: their time is unknown.
+    #[serde(default)]
+    pub started_at_ms: Option<u64>,
     pub kills: Vec<f64>,
     /// `hits[i]` is when the champion started taking damage at `kills[i]`'s
     /// camp (the stand-in for the first attack), `None` when health was not
@@ -244,6 +248,7 @@ mod tests {
             id: 1,
             route_id: "blue-6".into(),
             started_at: 0.0,
+            started_at_ms: None,
             kills: vec![80.0, 100.0],
             hits: vec![Some(56.0), Some(82.0)],
             status: TrialStatus::Completed,
@@ -273,6 +278,7 @@ mod tests {
             id: 1,
             route_id: "blue-6".into(),
             started_at: 1000.0,
+            started_at_ms: None,
             kills: vec![1080.0, 1100.0],
             hits: vec![Some(1056.0), None],
             status: TrialStatus::Aborted,
