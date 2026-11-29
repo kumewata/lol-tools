@@ -31,6 +31,8 @@ body {
   background: var(--bg);
 }
 
+/* z-index 1 puts the header above the page's content, which stays at level 0
+   (the split tables isolate their sticky cells' z-index). */
 header {
   display: flex;
   flex-wrap: wrap;
@@ -41,6 +43,7 @@ header {
   background: var(--panel);
   position: sticky;
   top: 0;
+  z-index: 1;
 }
 
 .status {
@@ -83,9 +86,11 @@ h2 {
   margin: 0 0 8px;
 }
 
-/* The split table is wide (more so with the review's mark columns). */
+/* The split table is wide (more so with the review's mark columns).
+   isolation keeps the camp cells' z-index inside the table, below the header. */
 .table-scroll {
   overflow-x: auto;
+  isolation: isolate;
 }
 
 /* Cells and headers stay on one line and the table scrolls sideways. */
