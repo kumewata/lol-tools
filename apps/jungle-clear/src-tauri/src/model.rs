@@ -55,10 +55,28 @@ pub struct Reference {
     /// References saved before this field have none.
     #[serde(default)]
     pub video_url: Option<String>,
-    /// The video second at the trial's start (in-game 0:00): in-game time `t`
-    /// is at `t + video_offset` in the video. Set whenever `video_url` is.
+    /// The video second where the reference's anchor (`anchor_time`) is shown:
+    /// in-game time `t` is at `t - anchor_time + video_anchor` in the video.
+    /// It is kept as typed so that editing the fight starts never shifts the
+    /// video. Set whenever `video_url` is.
     #[serde(default)]
+    pub video_anchor: Option<f64>,
+    /// The video second at in-game 0:00, as references saved before
+    /// `video_anchor` held it. `Store::load` turns it into `video_anchor`.
+    #[serde(default, skip_serializing)]
     pub video_offset: Option<f64>,
+}
+
+impl Reference {
+    /// The in-game time `video_anchor` shows: the first camp's fight start, or
+    /// without one the spawn of `first_camp` (the route's first camp).
+    pub fn anchor_time(&self, first_camp: Option<Camp>) -> f64 {
+        self.fight_starts
+            .first()
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| first_camp.map_or(55.0, Camp::first_spawn))
+    }
 }
 
 /// Where a fight start came from.
@@ -243,6 +261,7 @@ impl Trial {
                 .collect(),
             fight_start_sources: starts.iter().map(|s| s.map(|(_, src)| src)).collect(),
             video_url: None,
+            video_anchor: None,
             video_offset: None,
         })
     }
@@ -425,19 +444,19 @@ pub fn parse_video_time(text: &str) -> Result<f64, String> {
 }
 
 /// Parses a reference's video fields: a blank URL is no video, and a URL
-/// needs its offset. Returns the stored URL and the offset.
+/// needs the video time of its anchor. Returns the stored URL and that time.
 pub fn parse_reference_video(
     url: &str,
-    offset: &str,
+    anchor: &str,
 ) -> Result<(Option<String>, Option<f64>), String> {
     if url.trim().is_empty() {
         return Ok((None, None));
     }
     let id = youtube_video_id(url)?;
-    if offset.trim().is_empty() {
-        return Err("動画の位置（ゲーム内 0:00 が動画の何秒か）を入れてください".into());
+    if anchor.trim().is_empty() {
+        return Err("最初のキャンプを殴り始めた場面が動画の何秒かを入れてください".into());
     }
-    Ok((Some(youtube_url(&id)), Some(parse_video_time(offset)?)))
+    Ok((Some(youtube_url(&id)), Some(parse_video_time(anchor)?)))
 }
 
 #[cfg(test)]
@@ -608,7 +627,7 @@ mod tests {
         assert!(reference.fight_starts.is_empty());
         assert!(reference.fight_start_sources.is_empty());
         assert_eq!(reference.video_url, None);
-        assert_eq!(reference.video_offset, None);
+        assert_eq!(reference.video_anchor, None);
     }
 
     #[test]
@@ -679,7 +698,7 @@ mod tests {
     }
 
     #[test]
-    fn reference_video_needs_its_offset() {
+    fn reference_video_needs_its_anchor() {
         assert_eq!(parse_reference_video(" ", "1:00"), Ok((None, None)));
         assert_eq!(
             parse_reference_video("https://youtu.be/dQw4w9WgXcQ?t=40", "2:05"),

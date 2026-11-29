@@ -225,7 +225,8 @@ fn reference_name(name: &str) -> String {
 
 /// Saves typed-in reference times ("1:42.3") for the active route and selects
 /// them: a kill and an optional fight start (blank when unknown) per camp, and
-/// an optional YouTube video with the video time at the trial's start.
+/// an optional YouTube video with the video time where the first camp's fight
+/// starts (see `Reference::video_anchor`).
 #[tauri::command]
 fn save_reference(
     app: Shared,
@@ -233,7 +234,7 @@ fn save_reference(
     times: Vec<String>,
     starts: Vec<String>,
     video_url: String,
-    video_offset: String,
+    video_anchor: String,
 ) -> Result<Snapshot, String> {
     with_app(&app, |a| {
         let route = a.store.active_route();
@@ -241,7 +242,7 @@ fn save_reference(
             return Err("キャンプの数だけ時刻を入れてください".into());
         }
         let (kills, fight_starts) = parse_reference_times(&times, &starts)?;
-        let (video_url, video_offset) = parse_reference_video(&video_url, &video_offset)?;
+        let (video_url, video_anchor) = parse_reference_video(&video_url, &video_anchor)?;
         a.add_reference(Reference {
             id: format!("ref-{}", now_ms()),
             route_id: route.id,
@@ -250,7 +251,8 @@ fn save_reference(
             fight_start_sources: manual_sources(&fight_starts),
             fight_starts,
             video_url,
-            video_offset,
+            video_anchor,
+            video_offset: None,
         });
         Ok(())
     })
@@ -284,7 +286,7 @@ fn update_reference(
     times: Vec<String>,
     starts: Vec<String>,
     video_url: String,
-    video_offset: String,
+    video_anchor: String,
 ) -> Result<Snapshot, String> {
     with_app(&app, |a| {
         a.store.update_reference(
@@ -292,7 +294,7 @@ fn update_reference(
             reference_name(&name),
             &times,
             &starts,
-            (&video_url, &video_offset),
+            (&video_url, &video_anchor),
         )?;
         a.store.selected_reference = Some(id);
         a.save();

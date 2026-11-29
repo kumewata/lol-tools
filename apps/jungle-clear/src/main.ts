@@ -17,7 +17,7 @@ import {
   splitTable,
 } from "./splits";
 import { refVideoOption, setReference } from "./refplayer";
-import { videoClock } from "./refvideo";
+import { anchorLabel, parseClock, videoClock } from "./refvideo";
 
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
 type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
@@ -28,7 +28,7 @@ type Reference = {
   kills: number[];
   fight_starts: (number | null)[];
   video_url: string | null;
-  video_offset: number | null;
+  video_anchor: number | null;
 };
 type Mark = { kind: "attack_start" | "leave_start"; game_time: number };
 type TrialView = {
@@ -108,12 +108,24 @@ function setEditing(reference: Reference | null) {
     input.value = start == null ? "" : clock(start);
   });
   $<HTMLInputElement>("reference-video-url").value = reference?.video_url ?? "";
-  const offset = reference?.video_offset;
-  $<HTMLInputElement>("reference-video-offset").value = offset == null ? "" : videoClock(offset);
+  const anchor = reference?.video_anchor;
+  $<HTMLInputElement>("reference-video-anchor").value = anchor == null ? "" : videoClock(anchor);
+  showAnchorLabel();
   $("reference-editing").hidden = !reference;
   $("reference-editing-text").textContent = reference ? `「${reference.name}」を編集中` : "";
   $("reference-submit").textContent = reference ? "上書きして選ぶ" : "保存して選ぶ";
 }
+/** Names the moment the video field wants, from the first camp's typed fight start. */
+function showAnchorLabel() {
+  const first = referenceInputs("start")[0];
+  const camp = latest?.route.camps[0];
+  $("reference-video-anchor-label").textContent = anchorLabel(
+    first ? parseClock(first.value) : null,
+    camp,
+    camp ? CAMP_LABELS[camp] : "",
+  );
+}
+
 /** History entries the user expanded; the list is rebuilt on every snapshot. */
 const openTrials = new Set<number>();
 
@@ -131,7 +143,8 @@ function render(s: Snapshot) {
   );
   $<HTMLButtonElement>("delete-reference").disabled = s.reference_id === null;
   $<HTMLButtonElement>("edit-reference").disabled = s.reference_id === null;
-  setReference(s.references.find((r) => r.id === s.reference_id) ?? null);
+  const selected = s.references.find((r) => r.id === s.reference_id) ?? null;
+  setReference(selected, s.routes.find((r) => r.id === selected?.route_id)?.camps[0]);
   const refVideo = refVideoOption();
 
   const current = s.current;
@@ -203,6 +216,7 @@ function render(s: Snapshot) {
         </fieldset>`,
       )
       .join("");
+    showAnchorLabel();
   }
   // Switching routes or deleting the reference ends the edit.
   if (editingId !== null && !s.references.some((r) => r.id === editingId)) setEditing(null);
@@ -259,7 +273,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       times: referenceInputs("time").map((i) => i.value),
       starts: referenceInputs("start").map((i) => i.value),
       videoUrl: $<HTMLInputElement>("reference-video-url").value,
-      videoOffset: $<HTMLInputElement>("reference-video-offset").value,
+      videoAnchor: $<HTMLInputElement>("reference-video-anchor").value,
     };
     if (editingId === null) {
       await call("save_reference", args);
@@ -267,6 +281,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       setEditing(null);
     }
   });
+  $("reference-fields").addEventListener("input", showAnchorLabel);
   $("reference-cancel").addEventListener("click", () => setEditing(null));
   $("edit-reference").addEventListener("click", () => {
     const reference = latest?.references.find((r) => r.id === latest?.reference_id);

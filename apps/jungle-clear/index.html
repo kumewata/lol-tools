@@ -93,7 +93,7 @@
         <h2>お手本タイムの入力</h2>
         <p class="hint">
           各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
-          お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。ゲーム内 0:00 が動画のどこかは、動画を止めて「動画の時刻 − そのときのゲーム内時刻」で出す（例: 動画 4:10 でゲーム内 0:55 なら 3:15）。
+          お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。動画で最初のキャンプを殴り始めた瞬間に止めて、その動画の時刻を入れる。お手本に最初のキャンプの殴り始めがなければ、キャンプが出現した瞬間（0:55、グロンプは 1:07）で合わせる。
         </p>
         <form id="reference-form">
           <p id="reference-editing" class="editing" hidden>
@@ -105,9 +105,10 @@
           <fieldset class="video-fields">
             <legend>お手本の動画（任意）</legend>
             <label>YouTube の URL <input id="reference-video-url" type="url" placeholder="https://www.youtube.com/watch?v=…" /></label>
-            <label title="動画を止めて、動画の時刻 − そのときのゲーム内時刻 で出す。動画がゲーム内 0:00 より後から始まるなら負（例: -0:05）"
-              >ゲーム内 0:00 が動画の <input id="reference-video-offset" placeholder="例: 3:15" size="8" /></label
-            >
+            <label title="動画を止めて、そのときの動画の時刻を入れる（例: 4:13.5、1:02:03）"
+              ><span id="reference-video-anchor-label">最初のキャンプを殴り始めた場面が動画の</span>
+              <input id="reference-video-anchor" placeholder="例: 4:13" size="8"
+            /></label>
           </fieldset>
           <button id="reference-submit" type="submit">保存して選ぶ</button>
         </form>

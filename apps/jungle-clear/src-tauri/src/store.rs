@@ -45,6 +45,7 @@ impl Store {
                         trial.status = TrialStatus::Aborted;
                     }
                 }
+                store.migrate_video_offsets();
                 store
             }
             Err(err) => {
@@ -54,6 +55,23 @@ impl Store {
                 );
                 let _ = fs::rename(path, path.with_extension("json.broken"));
                 Store::default()
+            }
+        }
+    }
+
+    /// Turns the video offsets of references saved before `video_anchor` into
+    /// anchors that show the same moments.
+    fn migrate_video_offsets(&mut self) {
+        for i in 0..self.references.len() {
+            let Some(offset) = self.references[i].video_offset.take() else {
+                continue;
+            };
+            let first_camp = self
+                .route(&self.references[i].route_id)
+                .and_then(|r| r.camps.first().copied());
+            let reference = &mut self.references[i];
+            if reference.video_anchor.is_none() {
+                reference.video_anchor = Some(offset + reference.anchor_time(first_camp));
             }
         }
     }
@@ -119,7 +137,7 @@ impl Store {
             return Err("キャンプの数だけ時刻を入れてください".into());
         }
         let (kills, fight_starts) = parse_reference_times(times, starts)?;
-        let (video_url, video_offset) = parse_reference_video(video.0, video.1)?;
+        let (video_url, video_anchor) = parse_reference_video(video.0, video.1)?;
         let reference = &mut self.references[index];
         // A fight start left as it was keeps its source; a changed one was typed in.
         let typed = manual_sources(&fight_starts);
@@ -140,7 +158,7 @@ impl Store {
         reference.kills = kills;
         reference.fight_starts = fight_starts;
         reference.video_url = video_url;
-        reference.video_offset = video_offset;
+        reference.video_anchor = video_anchor;
         Ok(())
     }
 
@@ -275,6 +293,7 @@ mod tests {
                 fight_starts: vec![None; 6],
                 fight_start_sources: vec![],
                 video_url: None,
+                video_anchor: None,
                 video_offset: None,
             }],
             ..Store::default()
@@ -365,9 +384,9 @@ mod tests {
             r.video_url.as_deref(),
             Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         );
-        assert_eq!(r.video_offset, Some(3723.0));
+        assert_eq!(r.video_anchor, Some(3723.0));
 
-        // A bad URL or a missing offset changes nothing.
+        // A bad URL or a missing anchor changes nothing.
         let before = store.clone();
         for video in [
             ("https://example.com/watch?v=dQw4w9WgXcQ", "1:00"),
@@ -385,7 +404,7 @@ mod tests {
             .update_reference("ref-1", "n".into(), &times, &blank, ("", "1:00"))
             .unwrap();
         assert_eq!(store.references[0].video_url, None);
-        assert_eq!(store.references[0].video_offset, None);
+        assert_eq!(store.references[0].video_anchor, None);
     }
 
     #[test]
@@ -395,7 +414,7 @@ mod tests {
         let path = dir.join("store.json");
         let mut store = store_with_reference();
         store.references[0].video_url = Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ".into());
-        store.references[0].video_offset = Some(-4.5);
+        store.references[0].video_anchor = Some(250.5);
         store.save(&path).unwrap();
         assert_eq!(Store::load(&path), store);
 
@@ -407,7 +426,38 @@ mod tests {
         .unwrap();
         let old = Store::load(&path);
         assert_eq!(old.references[0].video_url, None);
-        assert_eq!(old.references[0].video_offset, None);
+        assert_eq!(old.references[0].video_anchor, None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn old_video_offsets_load_as_anchors_on_the_same_moments() {
+        let dir = std::env::temp_dir().join(format!("jungle-clear-offset-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.json");
+        // Offset 3:15: in-game t is at t + 195 s in the video.
+        fs::write(
+            &path,
+            r#"{"routes":[{"id":"gromp-2","name":"g","camps":["gromp","blue"]}],
+                "references":[
+                {"id":"start","route_id":"red-6","name":"a","kills":[80.0],"fight_starts":[58.5],
+                 "video_url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","video_offset":195.0},
+                {"id":"spawn","route_id":"red-6","name":"b","kills":[80.0],"fight_starts":[null],
+                 "video_url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","video_offset":195.0},
+                {"id":"gromp","route_id":"gromp-2","name":"c","kills":[80.0,95.0],
+                 "video_url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","video_offset":195.0}]}"#,
+        )
+        .unwrap();
+        let store = Store::load(&path);
+        let anchors: Vec<_> = store.references.iter().map(|r| r.video_anchor).collect();
+        // The first fight start, else the first camp's spawn (0:55, gromp 1:07).
+        assert_eq!(anchors, [Some(253.5), Some(250.0), Some(262.0)]);
+        assert!(store.references.iter().all(|r| r.video_offset.is_none()));
+
+        store.save(&path).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("video_offset"), "{saved}");
+        assert_eq!(Store::load(&path), store);
         fs::remove_dir_all(dir).unwrap();
     }
 
