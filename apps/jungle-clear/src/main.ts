@@ -70,8 +70,10 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 function clock(seconds: number | null): string {
   if (seconds === null) return "--:--.-";
-  const m = Math.floor(seconds / 60);
-  const s = (seconds - m * 60).toFixed(1).padStart(4, "0");
+  // Round first so 119.96 reads 2:00.0, not 1:60.0 (which parses back as an error).
+  const tenths = Math.round(seconds * 10);
+  const m = Math.floor(tenths / 600);
+  const s = ((tenths - m * 600) / 10).toFixed(1).padStart(4, "0");
   return `${m}:${s}`;
 }
 
@@ -178,10 +180,33 @@ function trialLabel(t: TrialView): string {
 }
 
 let renderedRouteId: string | null = null;
+let latest: Snapshot | null = null;
+/** The reference the input form overwrites; null while it adds a new one. */
+let editingId: string | null = null;
+
+const referenceInputs = (name: "time" | "start") => [
+  ...$("reference-fields").querySelectorAll<HTMLInputElement>(`input[name="${name}"]`),
+];
+
+function setEditing(reference: Reference | null) {
+  editingId = reference?.id ?? null;
+  $<HTMLInputElement>("reference-name").value = reference?.name ?? "";
+  referenceInputs("time").forEach((input, i) => {
+    input.value = reference ? clock(reference.kills[i]) : "";
+  });
+  referenceInputs("start").forEach((input, i) => {
+    const start = reference?.fight_starts[i];
+    input.value = start == null ? "" : clock(start);
+  });
+  $("reference-editing").hidden = !reference;
+  $("reference-editing-text").textContent = reference ? `「${reference.name}」を編集中` : "";
+  $("reference-submit").textContent = reference ? "上書きして選ぶ" : "保存して選ぶ";
+}
 /** History entries the user expanded; the list is rebuilt on every snapshot. */
 const openTrials = new Set<number>();
 
 function render(s: Snapshot) {
+  latest = s;
   $("status").textContent = s.connected ? "接続中" : "ゲーム待ち";
   $("status").classList.toggle("connected", s.connected);
   $("clock").textContent = clock(s.trial_time);
@@ -193,6 +218,7 @@ function render(s: Snapshot) {
     s.reference_id ?? "",
   );
   $<HTMLButtonElement>("delete-reference").disabled = s.reference_id === null;
+  $<HTMLButtonElement>("edit-reference").disabled = s.reference_id === null;
 
   const current = s.current;
   $("trial-title").innerHTML = current
@@ -253,15 +279,20 @@ function render(s: Snapshot) {
       )
       .join("");
   }
+  // Switching routes or deleting the reference ends the edit.
+  if (editingId !== null && !s.references.some((r) => r.id === editingId)) setEditing(null);
 }
 
-async function call(command: string, args: Record<string, unknown> = {}) {
+/** Runs a command and renders its snapshot. Returns whether it succeeded. */
+async function call(command: string, args: Record<string, unknown> = {}): Promise<boolean> {
   try {
     render(await invoke<Snapshot>(command, args));
     $("error").hidden = true;
+    return true;
   } catch (err) {
     $("error").textContent = String(err);
     $("error").hidden = false;
+    return false;
   }
 }
 
@@ -297,13 +328,23 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   $("reference-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const values = (name: string) =>
-      [...$("reference-fields").querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)].map((i) => i.value);
-    await call("save_reference", {
+    const args = {
       name: $<HTMLInputElement>("reference-name").value,
-      times: values("time"),
-      starts: values("start"),
-    });
+      times: referenceInputs("time").map((i) => i.value),
+      starts: referenceInputs("start").map((i) => i.value),
+    };
+    if (editingId === null) {
+      await call("save_reference", args);
+    } else if (await call("update_reference", { id: editingId, ...args })) {
+      setEditing(null);
+    }
+  });
+  $("reference-cancel").addEventListener("click", () => setEditing(null));
+  $("edit-reference").addEventListener("click", () => {
+    const reference = latest?.references.find((r) => r.id === latest?.reference_id);
+    if (!reference) return;
+    setEditing(reference);
+    $("reference-form").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   $("reference-trial-form").addEventListener("submit", async (e) => {
     e.preventDefault();

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Reference, Route, Trial, TrialStatus, builtin_routes};
+use crate::model::{Reference, Route, Trial, TrialStatus, builtin_routes, parse_reference_times};
 use crate::tracker::DetectConfig;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -91,6 +91,35 @@ impl Store {
         self.references
             .iter()
             .find(|r| r.id == id && r.route_id == route_id)
+    }
+
+    /// Overwrites a reference's name and times, keeping its id and route.
+    /// Times are checked as when saving a new one.
+    pub fn update_reference(
+        &mut self,
+        id: &str,
+        name: String,
+        times: &[String],
+        starts: &[String],
+    ) -> Result<(), String> {
+        let index = self
+            .references
+            .iter()
+            .position(|r| r.id == id)
+            .ok_or("お手本が見つかりません")?;
+        let camps = self
+            .route(&self.references[index].route_id)
+            .ok_or("お手本のルートが見つかりません")?
+            .camps;
+        if times.len() != camps.len() {
+            return Err("キャンプの数だけ時刻を入れてください".into());
+        }
+        let (kills, fight_starts) = parse_reference_times(times, starts)?;
+        let reference = &mut self.references[index];
+        reference.name = name;
+        reference.kills = kills;
+        reference.fight_starts = fight_starts;
+        Ok(())
     }
 
     /// Inserts or replaces a trial by id. Returns whether anything changed.
@@ -185,6 +214,62 @@ mod tests {
         assert!(!store.upsert_trial(trial(1, TrialStatus::InProgress)));
         assert!(store.upsert_trial(trial(1, TrialStatus::Completed)));
         assert_eq!(store.trials.len(), 1);
+    }
+
+    fn store_with_reference() -> Store {
+        Store {
+            references: vec![Reference {
+                id: "ref-1".into(),
+                route_id: "red-6".into(),
+                name: "お手本".into(),
+                kills: vec![80.0, 95.0, 110.0, 130.0, 150.0, 165.0],
+                fight_starts: vec![None; 6],
+            }],
+            ..Store::default()
+        }
+    }
+
+    fn texts(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| v.to_string()).collect()
+    }
+
+    #[test]
+    fn update_reference_overwrites_in_place() {
+        let mut store = store_with_reference();
+        let times = texts(&["1:21", "1:36", "1:51", "2:11", "2:31", "2:46.5"]);
+        let starts = texts(&["1:10", "", "", "", "", ""]);
+        store
+            .update_reference("ref-1", "新しい名前".into(), &times, &starts)
+            .unwrap();
+        assert_eq!(store.references.len(), 1);
+        let r = &store.references[0];
+        assert_eq!((r.id.as_str(), r.route_id.as_str()), ("ref-1", "red-6"));
+        assert_eq!(r.name, "新しい名前");
+        assert_eq!(r.kills, [81.0, 96.0, 111.0, 131.0, 151.0, 166.5]);
+        assert_eq!(r.fight_starts[0], Some(70.0));
+        assert!(r.fight_starts[1..].iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn update_reference_rejects_unknown_id_and_bad_times() {
+        let mut store = store_with_reference();
+        let before = store.clone();
+        let blank = texts(&["", "", "", "", "", ""]);
+        let times = texts(&["1:21", "1:36", "1:51", "2:11", "2:31", "2:46"]);
+        let late_start = texts(&["1:30", "", "", "", "", ""]);
+        assert_eq!(
+            store.update_reference("gone", "x".into(), &times, &blank),
+            Err("お手本が見つかりません".into())
+        );
+        assert_eq!(
+            store.update_reference("ref-1", "x".into(), &times[..5], &blank[..5]),
+            Err("キャンプの数だけ時刻を入れてください".into())
+        );
+        assert_eq!(
+            store.update_reference("ref-1", "x".into(), &times, &late_start),
+            Err("殴り始めは、そのキャンプの撃破より前にしてください".into())
+        );
+        assert_eq!(store, before);
     }
 
     #[test]

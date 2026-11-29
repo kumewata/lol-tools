@@ -271,6 +271,25 @@ fn reference_from_trial(app: Shared, trial_id: u64, name: String) -> Result<Snap
     })
 }
 
+/// Overwrites a saved reference's name and times and selects it; its id and
+/// route stay.
+#[tauri::command]
+fn update_reference(
+    app: Shared,
+    id: String,
+    name: String,
+    times: Vec<String>,
+    starts: Vec<String>,
+) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        a.store
+            .update_reference(&id, reference_name(&name), &times, &starts)?;
+        a.store.selected_reference = Some(id);
+        a.save();
+        Ok(())
+    })
+}
+
 #[tauri::command]
 fn delete_reference(app: Shared, reference_id: String) -> Result<Snapshot, String> {
     with_app(&app, |a| {
@@ -355,6 +374,7 @@ pub fn run() {
             select_reference,
             save_reference,
             reference_from_trial,
+            update_reference,
             delete_reference,
             manual_split,
             undo_split,
