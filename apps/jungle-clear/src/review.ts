@@ -15,6 +15,7 @@ import {
   escapeHtml,
   splitTable,
 } from "./splits";
+import { layoutVideos, refVideoOption } from "./refplayer";
 
 // Reviewing a trial on the LoL Guide recording. Mirrors src-tauri/src/review.rs.
 type MarkKind = "attack_start" | "leave_start";
@@ -218,6 +219,7 @@ function render(v: ReviewView) {
   $("review-nearby").innerHTML = nearby.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
   $("review-nearby").hidden = !nearby.length;
   video.hidden = !v.recording;
+  layoutVideos();
   const summary = v.reference_name === null ? "お手本なし" : `お手本「${escapeHtml(v.reference_name)}」と比べる`;
   $("review-rows").innerHTML =
     `<p class="hint">${summary}</p>` + splitTable(v.rows, {
@@ -226,6 +228,7 @@ function render(v: ReviewView) {
       loss: v.loss,
       breakdown: v.breakdown,
       lossAction: v.recording ? lossAction : undefined,
+      refVideo: refVideoOption(),
     });
   renderSpan();
 }

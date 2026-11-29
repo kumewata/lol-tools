@@ -735,6 +735,8 @@ mod tests {
             kills: vec![78.0, 96.0, 120.0],
             fight_starts: vec![Some(56.0), None, None],
             fight_start_sources: vec![],
+            video_url: None,
+            video_offset: None,
         };
         let t = trial(Vec::new());
         let rows = review_rows(&camps, &t, Some(&reference), Some(&recording()));

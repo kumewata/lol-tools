@@ -57,7 +57,27 @@
         <p id="review-error" class="error" hidden></p>
         <p id="review-info" class="hint"></p>
         <ul id="review-nearby" class="hint" hidden></ul>
-        <video id="review-video" controls preload="metadata" hidden></video>
+        <div id="review-videos" class="videos">
+          <video id="review-video" controls preload="metadata" hidden></video>
+          <div id="ref-video" class="ref-video" hidden>
+            <p class="ref-video-head">
+              <span id="ref-video-title"></span>
+              <span id="ref-video-at" class="hint"></span>
+              <button id="ref-video-browser" type="button" title="いま再生している場面を YouTube（既定のブラウザ）で開く">ブラウザで開く</button>
+              <button id="ref-video-close" type="button">閉じる</button>
+            </p>
+            <div class="frame">
+              <iframe
+                id="ref-video-frame"
+                title="お手本の動画"
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowfullscreen
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+            </div>
+            <p id="ref-video-note" class="error" hidden></p>
+          </div>
+        </div>
         <div id="review-span" hidden>
           <div class="track" title="映像全体のうち、選んだ試行の範囲と再生位置">
             <span id="review-span-range"></span><span id="review-span-head"></span>
@@ -73,6 +93,7 @@
         <h2>お手本タイムの入力</h2>
         <p class="hint">
           各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
+          お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。ゲーム内 0:00 が動画のどこかは、動画を止めて「動画の時刻 − そのときのゲーム内時刻」で出す（例: 動画 4:10 でゲーム内 0:55 なら 3:15）。
         </p>
         <form id="reference-form">
           <p id="reference-editing" class="editing" hidden>
@@ -81,6 +102,13 @@
           </p>
           <div id="reference-fields" class="fields"></div>
           <label>名前 <input id="reference-name" placeholder="お手本" /></label>
+          <fieldset class="video-fields">
+            <legend>お手本の動画（任意）</legend>
+            <label>YouTube の URL <input id="reference-video-url" type="url" placeholder="https://www.youtube.com/watch?v=…" /></label>
+            <label title="動画を止めて、動画の時刻 − そのときのゲーム内時刻 で出す。動画がゲーム内 0:00 より後から始まるなら負（例: -0:05）"
+              >ゲーム内 0:00 が動画の <input id="reference-video-offset" placeholder="例: 3:15" size="8" /></label
+            >
+          </fieldset>
           <button id="reference-submit" type="submit">保存して選ぶ</button>
         </form>
         <h3>この試行をお手本にする</h3>

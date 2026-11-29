@@ -12,9 +12,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 
 use compare::{Breakdown, Loss, SplitRow, biggest_loss, breakdown, trial_rows};
-use model::{Camp, Reference, Route, Trial, manual_sources, parse_reference_times};
+use model::{
+    Camp, Reference, Route, Trial, manual_sources, parse_reference_times, parse_reference_video,
+    youtube_url_at, youtube_video_id,
+};
 use store::Store;
 use tracker::Tracker;
 
@@ -220,13 +224,16 @@ fn reference_name(name: &str) -> String {
 }
 
 /// Saves typed-in reference times ("1:42.3") for the active route and selects
-/// them: a kill and an optional fight start (blank when unknown) per camp.
+/// them: a kill and an optional fight start (blank when unknown) per camp, and
+/// an optional YouTube video with the video time at the trial's start.
 #[tauri::command]
 fn save_reference(
     app: Shared,
     name: String,
     times: Vec<String>,
     starts: Vec<String>,
+    video_url: String,
+    video_offset: String,
 ) -> Result<Snapshot, String> {
     with_app(&app, |a| {
         let route = a.store.active_route();
@@ -234,6 +241,7 @@ fn save_reference(
             return Err("キャンプの数だけ時刻を入れてください".into());
         }
         let (kills, fight_starts) = parse_reference_times(&times, &starts)?;
+        let (video_url, video_offset) = parse_reference_video(&video_url, &video_offset)?;
         a.add_reference(Reference {
             id: format!("ref-{}", now_ms()),
             route_id: route.id,
@@ -241,6 +249,8 @@ fn save_reference(
             kills,
             fight_start_sources: manual_sources(&fight_starts),
             fight_starts,
+            video_url,
+            video_offset,
         });
         Ok(())
     })
@@ -264,8 +274,8 @@ fn reference_from_trial(app: Shared, trial_id: u64, name: String) -> Result<Snap
     })
 }
 
-/// Overwrites a saved reference's name and times and selects it; its id and
-/// route stay.
+/// Overwrites a saved reference's name, times and video and selects it; its id
+/// and route stay.
 #[tauri::command]
 fn update_reference(
     app: Shared,
@@ -273,10 +283,17 @@ fn update_reference(
     name: String,
     times: Vec<String>,
     starts: Vec<String>,
+    video_url: String,
+    video_offset: String,
 ) -> Result<Snapshot, String> {
     with_app(&app, |a| {
-        a.store
-            .update_reference(&id, reference_name(&name), &times, &starts)?;
+        a.store.update_reference(
+            &id,
+            reference_name(&name),
+            &times,
+            &starts,
+            (&video_url, &video_offset),
+        )?;
         a.store.selected_reference = Some(id);
         a.save();
         Ok(())
@@ -293,6 +310,37 @@ fn delete_reference(app: Shared, reference_id: String) -> Result<Snapshot, Strin
         a.save();
         Ok(())
     })
+}
+
+/// Opens a reference's video at video second `at` in the default browser.
+/// Only a YouTube watch URL built from the stored video id is ever opened.
+#[tauri::command]
+fn open_reference_video(
+    handle: AppHandle,
+    app: Shared,
+    reference_id: String,
+    at: f64,
+) -> Result<(), String> {
+    let url = {
+        let app = app.lock().map_err(|e| e.to_string())?;
+        let reference = app
+            .store
+            .references
+            .iter()
+            .find(|r| r.id == reference_id)
+            .ok_or("お手本が見つかりません")?;
+        let id = youtube_video_id(
+            reference
+                .video_url
+                .as_deref()
+                .ok_or("お手本に動画がありません")?,
+        )?;
+        youtube_url_at(&id, at)
+    };
+    handle
+        .opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| format!("ブラウザで開けませんでした: {e}"))
 }
 
 #[tauri::command]
@@ -354,6 +402,7 @@ async fn poll(handle: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("store.json");
             app.manage(Mutex::new(App::new(path)));
@@ -370,6 +419,7 @@ pub fn run() {
             reference_from_trial,
             update_reference,
             delete_reference,
+            open_reference_video,
             manual_split,
             undo_split,
             review::review_trials,
