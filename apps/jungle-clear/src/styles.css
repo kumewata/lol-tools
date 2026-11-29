@@ -199,6 +199,36 @@ button:disabled {
   border-radius: 6px;
 }
 
+#review-span .track {
+  position: relative;
+  height: 6px;
+  margin: 0 0 4px;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+#review-span-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+}
+
+#review-span-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: currentColor;
+}
+
+#review-span.outside #review-span-text {
+  color: var(--slower);
+  font-weight: 600;
+}
+
 #review tr.seekable {
   cursor: pointer;
 }

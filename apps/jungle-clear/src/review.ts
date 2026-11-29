@@ -22,10 +22,13 @@ type ReviewRow = {
   travel: number | null;
   fight: number | null;
 };
+// Video seconds. `end` is null when the trial's end is not in the recording.
+type TrialSpan = { seek: number; start: number; end: number | null };
 type ReviewView = {
   trial_id: number;
   recording: { id: string; video_path: string; started_at_ms: number } | null;
   rows: ReviewRow[];
+  span: TrialSpan | null;
   recordings_dir: string | null;
 };
 
@@ -61,6 +64,8 @@ function duration(seconds: number | null): string {
 
 let view: ReviewView | null = null;
 let loadedVideo: string | null = null;
+// Where to seek once the newly loaded video can seek.
+let pendingSeek: number | null = null;
 
 function showError(err: unknown) {
   $("review-error").textContent = err ? String(err) : "";
@@ -84,6 +89,7 @@ function render(v: ReviewView) {
     $("review-info").textContent = `この試行の録画が見つからない（探した場所: ${v.recordings_dir ?? "ビデオフォルダが分からない"}）`;
   }
   video.hidden = !v.recording;
+  renderSpan();
   $("review-rows").innerHTML = `<table>
     <thead><tr>
       <th>キャンプ</th><th>撃破</th>
@@ -109,9 +115,47 @@ function render(v: ReviewView) {
   </table>`;
 }
 
-async function open(trialId: number, rescan = false) {
+// Shows where the trial lies on the video and whether playback is inside it.
+function renderSpan() {
+  const video = $<HTMLVideoElement>("review-video");
+  const span = view?.recording ? view.span : null;
+  $("review-span").hidden = !span;
+  if (!span) return;
+  const duration = Number.isFinite(video.duration) ? video.duration : null;
+  const end = span.end ?? duration;
+  const range = $("review-span-range");
+  const head = $("review-span-head");
+  range.hidden = head.hidden = !duration;
+  if (duration) {
+    const pct = (s: number) => `${Math.min(100, Math.max(0, (s / duration) * 100))}%`;
+    range.style.left = pct(span.start);
+    range.style.width = `calc(${pct(end ?? duration)} - ${pct(span.start)})`;
+    head.style.left = pct(video.currentTime);
+  }
+  const now = video.currentTime;
+  // The lead-in before the start, where choosing the trial seeks to, counts as inside.
+  const outside = now < span.seek - 0.05 || (end !== null && now > end);
+  const label = `この試行は映像の ${clock(span.start)}〜${span.end === null ? "（終わりは録画外）" : clock(span.end)}`;
+  $("review-span-text").textContent = outside ? `${label} ・ いまは範囲外（${clock(now)}）` : label;
+  $("review-span").classList.toggle("outside", outside);
+}
+
+// Seeks to `seconds` and stays paused, waiting for the video to load if needed.
+function showAt(seconds: number) {
+  const video = $<HTMLVideoElement>("review-video");
+  video.pause();
+  if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+    pendingSeek = null;
+    video.currentTime = seconds;
+  } else {
+    pendingSeek = seconds;
+  }
+}
+
+async function open(trialId: number, rescan = false, toStart = false) {
   try {
     render(await invoke<ReviewView>("review_open", { trialId, rescan }));
+    if (toStart && view?.recording && view.span) showAt(view.span.seek);
     showError(null);
   } catch (err) {
     showError(err);
@@ -164,6 +208,7 @@ async function undoMark() {
 
 function seek(seconds: number) {
   const video = $<HTMLVideoElement>("review-video");
+  pendingSeek = null;
   video.currentTime = Math.max(0, seconds);
   void video.play().catch(() => {});
 }
@@ -176,8 +221,17 @@ window.addEventListener("DOMContentLoaded", () => {
   });
   $("review-trial").addEventListener("change", (e) => {
     const id = (e.target as HTMLSelectElement).value;
-    if (id) void open(Number(id));
+    if (id) void open(Number(id), false, true);
   });
+  const video = $<HTMLVideoElement>("review-video");
+  video.addEventListener("loadedmetadata", () => {
+    if (pendingSeek !== null) video.currentTime = pendingSeek;
+    pendingSeek = null;
+    renderSpan();
+  });
+  for (const event of ["timeupdate", "seeked", "durationchange"]) {
+    video.addEventListener(event, renderSpan);
+  }
   $("review-rows").addEventListener("click", (e) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>("tr[data-seek]");
     if (row) seek(Number(row.dataset.seek));
