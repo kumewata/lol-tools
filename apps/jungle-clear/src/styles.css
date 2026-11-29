@@ -94,14 +94,27 @@ h2 {
   white-space: nowrap;
 }
 
-/* The camp column stays put while the table scrolls. Its background is
-   opaque so the columns scrolling under it do not show through. */
-.table-scroll th:first-child,
-.table-scroll td:first-child {
+/* Separate borders belong to their cell, so the camp cell's borders (and the
+   playback's blue line) move with it when it sticks. */
+.table-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+/* The camp column stays put while the table scrolls. A class, not
+   :first-child, because the second header row's first cell is 撃破の自分.
+   The opaque background and the right edge hide the columns scrolling under
+   it; the header cell sits above the body cells. */
+.table-scroll .camp {
   position: sticky;
   left: 0;
   z-index: 1;
   background: var(--panel);
+  box-shadow: inset -1px 0 0 var(--line);
+}
+
+.table-scroll th.camp {
+  z-index: 2;
 }
 
 /* The breakdown seconds are folded until 内訳を出す. */
@@ -359,16 +372,16 @@ details.help {
 }
 
 /* The segment under the playback (a mark goes there), and where A goes instead. */
-#review tbody td:first-child {
+#review tbody td.camp {
   border-left: 4px solid transparent;
 }
 
-#review tr.now td:first-child {
+#review tr.now td.camp {
   border-left-color: var(--accent);
   font-weight: 600;
 }
 
-#review tr.a-target td:first-child {
+#review tr.a-target td.camp {
   border-left: 4px dashed var(--accent);
 }
 
