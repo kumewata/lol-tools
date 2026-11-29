@@ -85,6 +85,11 @@ h2 {
   overflow-x: auto;
 }
 
+/* Cells stay on one line and the table scrolls sideways; headers may wrap. */
+.table-scroll td {
+  white-space: nowrap;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
