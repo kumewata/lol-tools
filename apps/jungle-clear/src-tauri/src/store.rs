@@ -112,6 +112,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Mark, MarkKind};
 
     fn trial(id: u64, status: TrialStatus) -> Trial {
         Trial {
@@ -121,6 +122,11 @@ mod tests {
             kills: vec![100.0],
             hits: vec![Some(90.0)],
             status,
+            marks: vec![Mark {
+                kind: MarkKind::AttackStart,
+                game_time: 89.0,
+            }],
+            recording: Some("rec".into()),
         }
     }
 
@@ -135,6 +141,8 @@ mod tests {
 
         let loaded = Store::load(&path);
         assert_eq!(loaded.trials[0].status, TrialStatus::Aborted);
+        assert_eq!(loaded.trials[0].marks, store.trials[0].marks);
+        assert_eq!(loaded.trials[0].recording, store.trials[0].recording);
         assert_eq!(loaded.trials[1].status, TrialStatus::Completed);
         fs::remove_dir_all(dir).unwrap();
     }

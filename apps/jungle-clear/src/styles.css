@@ -190,3 +190,27 @@ button:hover:not(:disabled) {
 button:disabled {
   opacity: 0.5;
 }
+
+#review video {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  background: #000;
+  border-radius: 6px;
+}
+
+#review tr.seekable {
+  cursor: pointer;
+}
+
+#review tr.seekable:hover td {
+  background: var(--bg);
+}
+
+kbd {
+  font: inherit;
+  font-size: 0.85em;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}

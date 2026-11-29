@@ -248,6 +248,8 @@ impl Tracker {
             kills: Vec::new(),
             hits: Vec::new(),
             status: TrialStatus::InProgress,
+            marks: Vec::new(),
+            recording: None,
         });
         self.next_id += 1;
     }

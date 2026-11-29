@@ -1,6 +1,8 @@
 mod compare;
 mod live;
 mod model;
+mod recording;
+mod review;
 mod store;
 mod tracker;
 
@@ -105,8 +107,9 @@ impl App {
             hits: &[],
         });
         let kills: Vec<f64> = trial.kills.iter().map(|k| k - trial.started_at).collect();
+        // Attack-start marks set on the recording take the place of hits.
         let hits: Vec<Option<f64>> = trial
-            .hits
+            .fight_starts()
             .iter()
             .map(|h| h.map(|h| h - trial.started_at))
             .collect();
@@ -317,6 +320,7 @@ pub fn run() {
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("store.json");
             app.manage(Mutex::new(App::new(path)));
+            app.manage(Mutex::new(review::ReviewState::default()));
             tauri::async_runtime::spawn(poll(app.handle().clone()));
             Ok(())
         })
@@ -329,6 +333,10 @@ pub fn run() {
             delete_reference,
             manual_split,
             undo_split,
+            review::review_trials,
+            review::review_open,
+            review::review_set_mark,
+            review::review_undo_mark,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
