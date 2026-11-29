@@ -53,15 +53,20 @@ pub enum TrialStatus {
 }
 
 /// One attempt between two practice-tool resets.
-/// `started_at` and `kills[i]` are raw `gameTime` values: a reset restarts the
-/// in-game clock but not `gameTime`, so the in-game time of a kill is
-/// `kills[i] - started_at`.
+/// `started_at`, `kills[i]` and `hits[i]` are raw `gameTime` values: a reset
+/// restarts the in-game clock but not `gameTime`, so the in-game time of a kill
+/// is `kills[i] - started_at`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Trial {
     pub id: u64,
     pub route_id: String,
     pub started_at: f64,
     pub kills: Vec<f64>,
+    /// `hits[i]` is when the champion started taking damage at `kills[i]`'s
+    /// camp (the stand-in for the first attack), `None` when health was not
+    /// read or did not drop. Trials saved before this field have it empty.
+    #[serde(default)]
+    pub hits: Vec<Option<f64>>,
     pub status: TrialStatus,
 }
 

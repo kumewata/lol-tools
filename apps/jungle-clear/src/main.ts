@@ -9,16 +9,23 @@ type SplitRow = {
   camp: Camp;
   kill: number | null;
   segment: number | null;
+  hit: number | null;
+  travel: number | null;
+  fight: number | null;
   ref_kill: number | null;
   ref_segment: number | null;
+  ref_travel: number | null;
+  ref_fight: number | null;
   segment_delta: number | null;
   total_delta: number | null;
+  hit_delta: number | null;
 };
 type TrialView = {
   id: number;
   route_id: string;
   started_at: number;
   kills: number[];
+  hits: (number | null)[];
   status: "in_progress" | "completed" | "aborted";
   rows: SplitRow[];
 };
@@ -75,6 +82,14 @@ function escapeHtml(text: string): string {
   return el.innerHTML;
 }
 
+const NO_DATA = `<span class="no-data">データなし</span>`;
+
+/** A reference-side cell: empty without a reference, "データなし" when the reference has no hits. */
+function refCell(row: SplitRow, value: string | null): string {
+  if (row.ref_kill === null) return "";
+  return value ?? NO_DATA;
+}
+
 function splitTable(rows: SplitRow[]): string {
   const body = rows
     .map(
@@ -84,7 +99,11 @@ function splitTable(rows: SplitRow[]): string {
         <td class="primary">${delta(r.total_delta)}</td>
         <td class="sub">${delta(r.segment_delta)}</td>
         <td class="sub">${duration(r.segment)}</td>
+        <td class="sub">${duration(r.travel)}</td>
+        <td class="sub">${duration(r.fight)}</td>
+        <td class="sub">${refCell(r, r.hit_delta === null ? null : delta(r.hit_delta))}</td>
         <td class="sub">${duration(r.ref_segment)}</td>
+        <td class="sub">${refCell(r, r.ref_travel === null ? null : `${duration(r.ref_travel)} / ${duration(r.ref_fight)}`)}</td>
       </tr>`,
     )
     .join("");
@@ -95,7 +114,11 @@ function splitTable(rows: SplitRow[]): string {
       <th class="primary" title="このキャンプを倒した時点で、お手本より何秒遅れているか（＋が遅れ）">累計差</th>
       <th title="この区間で累計差がいくら増えたか（＋なら遅れが広がった）">区間の増減</th>
       <th>区間</th>
+      <th title="前の撃破（1 つ目はキャンプの出現）から、このキャンプで被弾し始めるまで">移動</th>
+      <th title="被弾し始めてから撃破まで。移動 + 戦闘 = 区間">戦闘</th>
+      <th title="被弾し始めた時点で、お手本より何秒遅れているか（＋が遅れ）">殴り始めの累計差</th>
       <th>お手本区間</th>
+      <th title="お手本の移動 / 戦闘">お手本 移動/戦闘</th>
     </tr></thead>
     <tbody>${body}</tbody>
   </table>`;
@@ -154,10 +177,16 @@ function render(s: Snapshot) {
         camp,
         kill: null,
         segment: null,
+        hit: null,
+        travel: null,
+        fight: null,
         ref_kill: null,
         ref_segment: null,
+        ref_travel: null,
+        ref_fight: null,
         segment_delta: null,
         total_delta: null,
+        hit_delta: null,
       })),
   );
 

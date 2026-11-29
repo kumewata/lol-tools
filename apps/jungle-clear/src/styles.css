@@ -131,6 +131,10 @@ td.sub {
   font-size: 0.9rem;
 }
 
+.no-data {
+  font-size: 0.8rem;
+}
+
 .actions,
 .camps,
 .fields {

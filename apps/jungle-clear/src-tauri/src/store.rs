@@ -119,6 +119,7 @@ mod tests {
             route_id: "red-6".into(),
             started_at: 0.0,
             kills: vec![100.0],
+            hits: vec![Some(90.0)],
             status,
         }
     }
