@@ -18,6 +18,17 @@ pub struct SplitRow {
     pub travel: Option<f64>,
     /// `segment - travel`: from the hit to the kill.
     pub fight: Option<f64>,
+    /// In-game time the champion started leaving this camp for the next (the
+    /// leave-start mark), at or before `kill`.
+    pub leave: Option<f64>,
+    /// `kill - leave`: how long before this camp died the champion already
+    /// headed for the next. Not part of any segment.
+    pub overlap: Option<f64>,
+    /// `hit - leave` of the previous camp, 0 when this camp was hit before
+    /// leaving the previous one: the real walk to this camp. It equals the
+    /// previous `overlap` plus `travel` unless this camp was hit before the
+    /// previous kill.
+    pub actual_travel: Option<f64>,
     pub ref_kill: Option<f64>,
     pub ref_segment: Option<f64>,
     pub ref_travel: Option<f64>,
@@ -35,13 +46,14 @@ pub struct SplitRow {
     pub fight_delta: Option<f64>,
 }
 
-/// Kill and hit times of one run, in in-game seconds (since the game or the
-/// last reset). `hits[i]` belongs to `kills[i]`; it may be shorter or hold
-/// `None` where the hit is unknown.
+/// Kill, hit and leave times of one run, in in-game seconds (since the game
+/// or the last reset). `hits[i]` and `leaves[i]` belong to `kills[i]`; they
+/// may be shorter or hold `None` where the time is unknown.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Times<'a> {
     pub kills: &'a [f64],
     pub hits: &'a [Option<f64>],
+    pub leaves: &'a [Option<f64>],
 }
 
 /// Per-camp split of one run.
@@ -51,6 +63,9 @@ struct Split {
     hit: Option<f64>,
     travel: Option<f64>,
     fight: Option<f64>,
+    leave: Option<f64>,
+    overlap: Option<f64>,
+    actual_travel: Option<f64>,
 }
 
 fn splits(times: Times, clear_start: f64) -> Vec<Split> {
@@ -68,12 +83,20 @@ fn splits(times: Times, clear_start: f64) -> Vec<Split> {
             // A hit before `from` means the camps overlapped: no travel at all.
             // (`min`, not `clamp`: a kill before the first spawn must not panic.)
             let travel = hit.map(|h| (h - from).max(0.0).min(kill - from));
+            let leave = times.leaves.get(i).copied().flatten();
+            let left_previous = i
+                .checked_sub(1)
+                .and_then(|p| times.leaves.get(p).copied().flatten());
             Split {
                 kill,
                 segment: kill - from,
                 hit,
                 travel,
                 fight: travel.map(|t| kill - from - t),
+                leave,
+                overlap: leave.map(|l| kill - l),
+                // Hitting this camp before leaving the previous one is no walk.
+                actual_travel: hit.zip(left_previous).map(|(h, l)| (h - l).max(0.0)),
             }
         })
         .collect()
@@ -107,6 +130,9 @@ pub fn split_rows(camps: &[Camp], own: Times, reference: Option<Times>) -> Vec<S
                 hit,
                 travel,
                 fight,
+                leave: o.and_then(|o| o.leave),
+                overlap: o.and_then(|o| o.overlap),
+                actual_travel: o.and_then(|o| o.actual_travel),
                 ref_kill,
                 ref_segment,
                 ref_travel,
@@ -122,20 +148,74 @@ pub fn split_rows(camps: &[Camp], own: Times, reference: Option<Times>) -> Vec<S
 }
 
 /// The split table of a trial against `reference`, on the in-game clock.
-/// Attack-start marks set on the recording take the place of hits.
+/// Attack-start marks set on the recording take the place of hits, and
+/// leave-start marks give the overlap. References have no leave starts.
 pub fn trial_rows(camps: &[Camp], trial: &Trial, reference: Option<&Reference>) -> Vec<SplitRow> {
     let rel = |t: f64| t - trial.started_at;
     let kills: Vec<f64> = trial.kills.iter().map(|&k| rel(k)).collect();
-    let hits: Vec<Option<f64>> = trial.fight_starts().iter().map(|h| h.map(rel)).collect();
+    let rel_all = |ts: Vec<Option<f64>>| ts.into_iter().map(|t| t.map(rel)).collect::<Vec<_>>();
+    let hits = rel_all(trial.fight_starts());
+    let leaves = rel_all(trial.leave_starts());
     let own = Times {
         kills: &kills,
         hits: &hits,
+        leaves: &leaves,
     };
     let reference = reference.map(|r| Times {
         kills: &r.kills,
         hits: &r.fight_starts,
+        leaves: &[],
     });
     split_rows(camps, own, reference)
+}
+
+/// Deltas this small are noise: without an attack-start mark the fight start
+/// is the first hit taken, about 0.7 s after the first attack.
+pub const NOISE: f64 = 0.5;
+
+/// Which part of a segment the time was lost in. `Segment` when the segment
+/// cannot be split (no fight start on one side).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LossPart {
+    Travel,
+    Fight,
+    Segment,
+}
+
+/// The segment where the cumulative delta grew the most.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Loss {
+    /// Index of the row (camp) in the split table.
+    pub index: usize,
+    pub part: LossPart,
+    /// The delta of `part`: seconds lost to the reference there.
+    pub seconds: f64,
+    pub segment_delta: f64,
+}
+
+/// The row with the largest `segment_delta`, named by the larger of its
+/// travel and fight deltas. `None` when no segment lost more than `NOISE`.
+pub fn biggest_loss(rows: &[SplitRow]) -> Option<Loss> {
+    let (index, row, segment_delta) = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| r.segment_delta.map(|d| (i, r, d)))
+        .max_by(|a, b| a.2.total_cmp(&b.2))?;
+    if segment_delta <= NOISE {
+        return None;
+    }
+    let (part, seconds) = match (row.travel_delta, row.fight_delta) {
+        (Some(t), Some(f)) if t >= f => (LossPart::Travel, t),
+        (Some(_), Some(f)) => (LossPart::Fight, f),
+        _ => (LossPart::Segment, segment_delta),
+    };
+    Some(Loss {
+        index,
+        part,
+        seconds,
+        segment_delta,
+    })
 }
 
 #[cfg(test)]
@@ -148,7 +228,10 @@ mod tests {
     }
 
     fn kills(kills: &[f64]) -> Times<'_> {
-        Times { kills, hits: &[] }
+        Times {
+            kills,
+            ..Times::default()
+        }
     }
 
     #[test]
@@ -207,6 +290,7 @@ mod tests {
             Times {
                 kills: &[78.7, 99.0, 121.3],
                 hits: &[Some(55.9), Some(81.0), Some(103.8)],
+                leaves: &[],
             },
             None,
         );
@@ -228,6 +312,7 @@ mod tests {
             Times {
                 kills: &[143.0, 165.0],
                 hits: &[Some(127.0), Some(140.0)],
+                leaves: &[],
             },
             None,
         );
@@ -242,6 +327,7 @@ mod tests {
             Times {
                 kills: &[78.0, 99.0],
                 hits: &[None, Some(81.0)],
+                leaves: &[],
             },
             None,
         );
@@ -255,6 +341,7 @@ mod tests {
         let own = Times {
             kills: &[78.0, 99.0],
             hits: &[Some(56.0), Some(81.0)],
+            leaves: &[],
         };
         let rows = split_rows(&[Blue, Gromp], own, Some(kills(&[77.0, 97.0])));
         assert!(close(rows[1].total_delta, 2.0));
@@ -266,6 +353,7 @@ mod tests {
             Some(Times {
                 kills: &[77.0, 97.0],
                 hits: &[Some(55.5), Some(79.0)],
+                leaves: &[],
             }),
         );
         assert!(close(rows[1].hit_delta, 2.0));
@@ -280,10 +368,12 @@ mod tests {
             Times {
                 kills: &[78.0, 99.0, 120.0],
                 hits: &[Some(56.0), Some(81.0), None],
+                leaves: &[],
             },
             Some(Times {
                 kills: &[77.0, 97.0, 118.0],
                 hits: &[Some(55.5), Some(79.0), Some(100.0)],
+                leaves: &[],
             }),
         );
         // Gromp: travel 3.0 vs 2.0, fight 18.0 vs 18.0.
@@ -308,11 +398,102 @@ mod tests {
             Some(Times {
                 kills: &[77.0],
                 hits: &[Some(55.5)],
+                leaves: &[],
             }),
         );
         assert!(close(rows[0].ref_travel, 0.5));
         assert_eq!(rows[0].travel_delta, None);
         assert_eq!(rows[0].fight_delta, None);
         assert_eq!(rows[0].hit_delta, None);
+    }
+
+    #[test]
+    fn overlap_is_kill_minus_leave_and_actual_travel_runs_from_the_leave() {
+        let rows = split_rows(
+            &[Raptors, Red, Krugs],
+            Times {
+                kills: &[100.0, 125.0, 150.0],
+                hits: &[Some(80.0), Some(103.0), Some(128.0)],
+                leaves: &[Some(98.5), None, Some(149.0)],
+            },
+            None,
+        );
+        assert!(close(rows[0].leave, 98.5));
+        assert!(close(rows[0].overlap, 1.5));
+        assert_eq!(rows[0].actual_travel, None);
+        // Red: 103 - 98.5 = overlap 1.5 + travel 3.0.
+        assert!(close(rows[1].actual_travel, 4.5));
+        assert!(close(rows[1].travel, 3.0));
+        // No mark on red: no overlap, and krugs has no actual travel.
+        assert_eq!(rows[1].leave, None);
+        assert_eq!(rows[1].overlap, None);
+        assert_eq!(rows[2].actual_travel, None);
+        assert!(close(rows[2].overlap, 1.0));
+    }
+
+    #[test]
+    fn hitting_the_next_camp_before_the_previous_kill() {
+        // Red is hit 3.5 s before the raptors die. Left at 95: walked 1.5 s.
+        let (kills, hits) = ([100.0, 120.0], [Some(80.0), Some(96.5)]);
+        let times = |leaves| Times {
+            kills: &kills,
+            hits: &hits,
+            leaves,
+        };
+        let rows = split_rows(&[Raptors, Red], times(&[Some(95.0), None]), None);
+        assert!(close(rows[1].travel, 0.0));
+        assert!(close(rows[0].overlap, 5.0));
+        assert!(close(rows[1].actual_travel, 1.5));
+        // Hit red before leaving the raptors at all: no walk.
+        let rows = split_rows(&[Raptors, Red], times(&[Some(97.0), None]), None);
+        assert!(close(rows[1].actual_travel, 0.0));
+    }
+
+    #[test]
+    fn reference_has_no_overlap() {
+        let own = Times {
+            kills: &[78.0],
+            hits: &[Some(56.0)],
+            leaves: &[Some(77.0)],
+        };
+        let rows = split_rows(&[Blue], own, Some(kills(&[77.0])));
+        assert!(close(rows[0].overlap, 1.0));
+        assert!(close(rows[0].total_delta, 1.0));
+    }
+
+    fn row(segment_delta: f64, travel_delta: Option<f64>, fight_delta: Option<f64>) -> SplitRow {
+        let mut r = split_rows(&[Blue], kills(&[60.0]), None).remove(0);
+        r.segment_delta = Some(segment_delta);
+        r.travel_delta = travel_delta;
+        r.fight_delta = fight_delta;
+        r
+    }
+
+    #[test]
+    fn biggest_loss_names_the_worst_segment_and_its_part() {
+        let rows = [
+            row(0.8, Some(0.6), Some(0.2)),
+            row(2.3, Some(-0.1), Some(2.4)),
+            row(-1.0, None, None),
+        ];
+        let loss = biggest_loss(&rows).unwrap();
+        assert_eq!((loss.index, loss.part), (1, LossPart::Fight));
+        assert!(close(Some(loss.seconds), 2.4));
+        assert!(close(Some(loss.segment_delta), 2.3));
+        let loss = biggest_loss(&rows[..1]).unwrap();
+        assert_eq!((loss.index, loss.part), (0, LossPart::Travel));
+    }
+
+    #[test]
+    fn biggest_loss_without_a_split_or_within_noise() {
+        let loss = biggest_loss(&[row(1.2, None, Some(1.0))]).unwrap();
+        assert_eq!(loss.part, LossPart::Segment);
+        assert!(close(Some(loss.seconds), 1.2));
+        assert_eq!(biggest_loss(&[row(0.5, Some(0.5), Some(0.0))]), None);
+        // No reference: no deltas at all.
+        assert_eq!(
+            biggest_loss(&split_rows(&[Blue], kills(&[60.0]), None)),
+            None
+        );
     }
 }

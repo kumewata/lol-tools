@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use compare::{SplitRow, trial_rows};
+use compare::{Loss, SplitRow, biggest_loss, trial_rows};
 use model::{Camp, Reference, Route, Trial, parse_reference_times};
 use store::Store;
 use tracker::Tracker;
@@ -36,6 +36,8 @@ struct TrialView {
     #[serde(flatten)]
     trial: Trial,
     rows: Vec<SplitRow>,
+    /// Where the most time was lost to the reference, if anywhere.
+    loss: Option<Loss>,
 }
 
 /// Everything the window shows. Every command returns it and the poll loop emits it.
@@ -101,9 +103,11 @@ impl App {
             .route(&trial.route_id)
             .map(|r| r.camps)
             .unwrap_or_default();
+        let rows = trial_rows(&camps, trial, self.store.active_reference(&trial.route_id));
         TrialView {
             trial: trial.clone(),
-            rows: trial_rows(&camps, trial, self.store.active_reference(&trial.route_id)),
+            loss: biggest_loss(&rows),
+            rows,
         }
     }
 

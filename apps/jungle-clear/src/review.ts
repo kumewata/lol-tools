@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import {
   type ExtraColumn,
+  type Loss,
   type SplitRow,
   type Status,
   STATUS_LABELS,
@@ -28,9 +29,10 @@ type TrialSummary = {
 // The trial history's split row plus what the recording adds.
 type ReviewRow = SplitRow & {
   seek: number | null;
+  travel_seek: number | null;
+  fight_seek: number | null;
   detected_hit: number | null;
   attack_start: number | null;
-  leave_start: number | null;
 };
 // Video seconds. `end` is null when the trial's end is not in the recording.
 type TrialSpan = { seek: number; start: number; end: number | null };
@@ -41,6 +43,7 @@ type ReviewView = {
   trial_id: number;
   recording: { id: string; video_path: string; started_at_ms: number } | null;
   rows: ReviewRow[];
+  loss: Loss | null;
   span: TrialSpan | null;
   reference_name: string | null;
   recordings_dir: string | null;
@@ -68,8 +71,8 @@ const MARK_COLUMNS: ExtraColumn<ReviewRow>[] = [
     cell: (r) => `<td>${clock(r.attack_start)}</td>`,
   },
   {
-    head: `<th title="D キーで打った印。前のキャンプを離れ始めた時刻">離脱開始</th>`,
-    cell: (r) => `<td class="sub">${clock(r.leave_start)}</td>`,
+    head: `<th title="D キーで打った印。このキャンプを離れて次へ向かい始めた時刻（撃破より前に打つ）。重なり・実際の移動に使う">離脱開始</th>`,
+    cell: (r) => `<td class="sub">${clock(r.leave)}</td>`,
   },
 ];
 
@@ -77,6 +80,14 @@ function rowAttrs(r: ReviewRow): string {
   return r.seek === null
     ? ""
     : `class="seekable" data-seek="${r.seek}" title="被弾開始（印があれば殴り始め）の少し前か、撃破の 5 秒前から再生"`;
+}
+
+// A button that plays the moment the time was lost: the walk from a little
+// before the previous kill, or the fight from a little before it starts.
+function lossAction(loss: Loss, r: ReviewRow): string {
+  const at = { travel: r.travel_seek, fight: r.fight_seek, segment: r.seek }[loss.part];
+  const what = { travel: "前の撃破の 2 秒前から", fight: "殴り始めの 1 秒前から", segment: "このキャンプを" }[loss.part];
+  return at === null ? "" : ` <button type="button" class="link" data-seek="${at}">${what}見る</button>`;
 }
 
 function recordingRange(r: RecordingTimes | null): string {
@@ -158,7 +169,12 @@ function render(v: ReviewView) {
     .filter(Boolean)
     .join(" ・ ");
   $("review-rows").innerHTML =
-    `<p class="hint">${summary}</p>` + splitTable(v.rows, { extra: MARK_COLUMNS, rowAttrs });
+    `<p class="hint">${summary}</p>` + splitTable(v.rows, {
+      extra: MARK_COLUMNS,
+      rowAttrs,
+      loss: v.loss,
+      lossAction: v.recording ? lossAction : undefined,
+    });
 }
 
 // Shows where the trial lies on the video and whether playback is inside it.
@@ -299,8 +315,9 @@ window.addEventListener("DOMContentLoaded", () => {
     video.addEventListener(event, renderSpan);
   }
   $("review-rows").addEventListener("click", (e) => {
-    const row = (e.target as HTMLElement).closest<HTMLElement>("tr[data-seek]");
-    if (row) seek(Number(row.dataset.seek));
+    // A row, or the button that plays where the most time was lost.
+    const target = (e.target as HTMLElement).closest<HTMLElement>("[data-seek]");
+    if (target) seek(Number(target.dataset.seek));
   });
   document.addEventListener("keydown", (e) => {
     const target = e.target as HTMLElement;

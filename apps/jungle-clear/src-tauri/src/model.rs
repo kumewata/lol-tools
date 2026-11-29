@@ -89,7 +89,8 @@ pub struct Trial {
 pub enum MarkKind {
     /// First attack on a camp, set by hand on the recording.
     AttackStart,
-    /// Started walking away from the previous camp.
+    /// Started walking away from a camp toward the next one: the last attack
+    /// on it, at or before its kill. It belongs to the camp it is set on.
     LeaveStart,
 }
 
@@ -134,6 +135,14 @@ impl Trial {
                 self.mark(MarkKind::AttackStart, i)
                     .or(self.hits.get(i).copied().flatten())
             })
+            .collect()
+    }
+
+    /// When the champion started leaving each killed camp: its leave-start
+    /// mark, `None` without one. Raw `gameTime`, one per kill.
+    pub fn leave_starts(&self) -> Vec<Option<f64>> {
+        (0..self.kills.len())
+            .map(|i| self.mark(MarkKind::LeaveStart, i))
             .collect()
     }
 

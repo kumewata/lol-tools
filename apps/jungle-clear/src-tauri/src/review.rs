@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::compare::{SplitRow, trial_rows};
+use crate::compare::{Loss, SplitRow, biggest_loss, trial_rows};
 use crate::model::{Camp, Mark, MarkKind, Reference, Trial, TrialStatus};
 use crate::recording::{self, Recording};
 
@@ -16,6 +16,9 @@ use crate::recording::{self, Recording};
 pub const LEAD_BEFORE_KILL: f64 = 5.0;
 /// Seconds of video before the fight starts that a row click seeks to.
 pub const LEAD_BEFORE_FIGHT: f64 = 1.0;
+/// Seconds of video before the previous kill that jumping to a travel loss
+/// seeks to, to see the champion leave.
+pub const LEAD_BEFORE_TRAVEL: f64 = 2.0;
 /// Seconds of video before the trial starts that choosing the trial seeks to.
 pub const LEAD_BEFORE_START: f64 = 1.0;
 const LIST_LEN: usize = 50;
@@ -29,11 +32,15 @@ pub struct ReviewRow {
     pub split: SplitRow,
     /// Video seconds a click on the row seeks to.
     pub seek: Option<f64>,
+    /// Video seconds to watch the travel to this camp from: a little before
+    /// the previous kill (the first camp's spawn for the first camp).
+    pub travel_seek: Option<f64>,
+    /// Video seconds to watch the fight from: a little before it starts.
+    pub fight_seek: Option<f64>,
     /// Detected start of taking damage (`split.hit` is the attack-start mark
     /// when there is one).
     pub detected_hit: Option<f64>,
     pub attack_start: Option<f64>,
-    pub leave_start: Option<f64>,
 }
 
 pub fn review_rows(
@@ -58,12 +65,18 @@ pub fn review_rows(
             .into_iter()
             .flatten()
             .reduce(f64::min);
+            let video = |t: Option<f64>| recording.zip(t).and_then(|(r, t)| r.video_at(t));
+            let previous_kill = match i {
+                0 => camps.first().map(|c| trial.started_at + c.first_spawn()),
+                _ => trial.kills.get(i - 1).copied(),
+            };
             ReviewRow {
                 split,
-                seek: recording.zip(from).and_then(|(r, t)| r.video_at(t)),
+                seek: video(from),
+                travel_seek: video(previous_kill.map(|k| k - LEAD_BEFORE_TRAVEL)),
+                fight_seek: video(start.map(|s| s - LEAD_BEFORE_FIGHT)),
                 detected_hit: trial.hits.get(i).copied().flatten().map(rel),
                 attack_start: trial.mark(MarkKind::AttackStart, i).map(rel),
-                leave_start: trial.mark(MarkKind::LeaveStart, i).map(rel),
             }
         })
         .collect()
@@ -269,6 +282,8 @@ pub struct ReviewView {
     trial_id: u64,
     recording: Option<RecordingView>,
     rows: Vec<ReviewRow>,
+    /// Where the most time was lost to the reference, if anywhere.
+    loss: Option<Loss>,
     span: Option<TrialSpan>,
     /// The reference the rows are compared against: the one selected for the
     /// trial's route, as in the trial history.
@@ -371,6 +386,7 @@ fn with_trial(
     let reference = app.store.active_reference(&trial.route_id);
     Ok(ReviewView {
         trial_id,
+        loss: biggest_loss(&trial_rows(&camps, &trial, reference)),
         rows: review_rows(&camps, &trial, reference, recording),
         reference_name: reference.map(|r| r.name.clone()),
         span: recording.and_then(|r| trial_span(&trial, next, r)),
@@ -638,7 +654,7 @@ mod tests {
             },
             Mark {
                 kind: MarkKind::LeaveStart,
-                game_time: 181.0,
+                game_time: 179.0,
             },
             Mark {
                 kind: MarkKind::AttackStart,
@@ -650,7 +666,14 @@ mod tests {
         assert!(close(rows[0].detected_hit, 57.0));
         assert!(close(rows[0].split.travel, 1.0));
         assert!(close(rows[0].split.fight, 24.0));
-        assert!(close(rows[1].leave_start, 81.0));
+        assert!(close(rows[0].split.leave, 79.0));
+        assert!(close(rows[0].split.overlap, 1.0));
+        assert!(close(rows[1].split.actual_travel, 6.0));
+        // Travel is watched from 2 s before the previous kill, the fight 1 s
+        // before it starts; the first camp's travel from its spawn.
+        assert!(close(rows[1].travel_seek, 177.3));
+        assert!(close(rows[1].fight_seek, 183.3));
+        assert!(close(rows[0].travel_seek, 152.3));
         assert!(close(rows[1].split.travel, 5.0));
         assert!(close(rows[1].split.fight, 15.0));
         assert!(close(rows[1].seek, 183.3));
