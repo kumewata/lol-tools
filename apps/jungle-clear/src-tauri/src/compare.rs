@@ -1,0 +1,91 @@
+use serde::Serialize;
+
+use crate::model::Camp;
+
+/// One line of the split table.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SplitRow {
+    pub camp: Camp,
+    /// Game time of the kill.
+    pub kill: Option<f64>,
+    /// Time since the previous kill (or since `clear_start` for the first camp).
+    pub segment: Option<f64>,
+    pub ref_kill: Option<f64>,
+    pub ref_segment: Option<f64>,
+    /// `segment - ref_segment`: positive means slower on this camp.
+    pub segment_delta: Option<f64>,
+    /// `kill - ref_kill`: positive means behind overall.
+    pub total_delta: Option<f64>,
+}
+
+pub fn split_rows(
+    camps: &[Camp],
+    kills: &[f64],
+    reference: Option<&[f64]>,
+    clear_start: f64,
+) -> Vec<SplitRow> {
+    let segments = |times: &[f64]| -> Vec<f64> {
+        times
+            .iter()
+            .enumerate()
+            .map(|(i, &t)| t - if i == 0 { clear_start } else { times[i - 1] })
+            .collect()
+    };
+    let own = segments(kills);
+    let reference = reference.unwrap_or(&[]);
+    let refs = segments(reference);
+    camps
+        .iter()
+        .enumerate()
+        .map(|(i, &camp)| {
+            let kill = kills.get(i).copied();
+            let ref_kill = reference.get(i).copied();
+            let segment = own.get(i).copied();
+            let ref_segment = refs.get(i).copied();
+            SplitRow {
+                camp,
+                kill,
+                segment,
+                ref_kill,
+                ref_segment,
+                segment_delta: segment.zip(ref_segment).map(|(a, b)| a - b),
+                total_delta: kill.zip(ref_kill).map(|(a, b)| a - b),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Camp::*;
+
+    fn close(a: Option<f64>, b: f64) -> bool {
+        a.is_some_and(|a| (a - b).abs() < 1e-9)
+    }
+
+    #[test]
+    fn segments_and_deltas() {
+        let rows = split_rows(
+            &[Blue, Gromp, Wolves],
+            &[102.0, 111.0],
+            Some(&[100.6, 109.3, 120.0]),
+            90.0,
+        );
+        assert!(close(rows[0].segment, 12.0));
+        assert!(close(rows[0].segment_delta, 1.4));
+        assert!(close(rows[1].segment, 9.0));
+        assert!(close(rows[1].segment_delta, 0.3));
+        assert!(close(rows[1].total_delta, 1.7));
+        assert_eq!(rows[2].kill, None);
+        assert!(close(rows[2].ref_segment, 10.7));
+        assert_eq!(rows[2].segment_delta, None);
+    }
+
+    #[test]
+    fn no_reference() {
+        let rows = split_rows(&[Blue], &[100.0], None, 90.0);
+        assert!(close(rows[0].segment, 10.0));
+        assert_eq!(rows[0].segment_delta, None);
+    }
+}

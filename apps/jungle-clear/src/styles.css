@@ -1,0 +1,173 @@
+:root {
+  --bg: #f6f6f4;
+  --fg: #1d1d1b;
+  --muted: #6b6b66;
+  --line: #d8d8d2;
+  --panel: #ffffff;
+  --faster: #1f7a3a;
+  --slower: #b3261e;
+  --accent: #2f5fb3;
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  font-size: 15px;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1a;
+    --fg: #ececea;
+    --muted: #a0a09a;
+    --line: #3a3a37;
+    --panel: #242423;
+    --faster: #6fd08b;
+    --slower: #ff8a80;
+    --accent: #8fb3ff;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+}
+
+.status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--muted);
+}
+
+.status.connected {
+  background: var(--faster);
+  color: var(--panel);
+}
+
+.clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 5em;
+}
+
+main {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  max-width: 900px;
+}
+
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+
+h2 {
+  font-size: 1rem;
+  margin: 0 0 8px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  text-align: right;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+
+th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.faster {
+  color: var(--faster);
+}
+
+.slower {
+  color: var(--slower);
+  font-weight: 600;
+}
+
+.even {
+  color: var(--muted);
+}
+
+.actions,
+.camps,
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fields input {
+  width: 5em;
+}
+
+form > label {
+  display: inline-block;
+  margin: 8px 8px 0 0;
+}
+
+details {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+
+summary {
+  cursor: pointer;
+}
+
+.hint {
+  color: var(--muted);
+  margin: 0 0 4px;
+}
+
+.error {
+  margin: 8px 16px 0;
+  color: var(--slower);
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.5;
+}

@@ -41,3 +41,49 @@
 
 取れたログ（`probe-run*.jsonl`）は、撃破検知の閾値を決める材料になる。
 ゲームへの書き込みはしない（読み取り専用の HTTP GET だけ）。
+
+## ステップ 2：スプリットタイマー（MVP）
+
+Tauri v2 のデスクトップアプリで、Rust 側が Live Client Data API を 0.25 秒ごとに読み、キャンプの撃破と試行の区切りを判定する。
+画面（TypeScript）は Rust から届く状態を表示するだけである。
+
+### 起動
+
+```sh
+mise install                # リポジトリの .mise.toml にある Node と Rust を入れる
+cd apps/jungle-clear
+pnpm install
+pnpm tauri dev              # 開発起動
+pnpm tauri build            # インストーラを作る（Windows なら msi と nsis）
+```
+
+Windows のインストーラは GitHub Actions の `jungle-clear` ワークフローが作り、成果物 `jungle-clear-windows` として置く。
+Windows 11 には WebView2 が入っているので、インストーラを実行するだけで動く想定である。
+
+### 使い方
+
+1. ルートを選ぶ。組み込みの「赤始動 6 キャンプ」「青始動 6 キャンプ」のほかに、「ルートを作る」でキャンプを順に押して保存できる。キャンプを 1 つだけにすれば、そのキャンプの反復練習になる。
+2. 「お手本タイムの入力」に、お手本が各キャンプを倒したゲーム内時刻（例: `1:42.3`）を入れて保存する。
+3. 練習ツールでフルクリアする。撃破のたびにスプリット表が埋まり、区間タイムとお手本との差が色分けで出る（赤が遅い、緑が速い）。
+4. 時間リセットで試行が区切られる。全キャンプを回る前にリセットした試行は「中断」として残る。
+5. 自動判定が外れたら「手動で区切る」「直前の区切りを取り消す」で直す。
+
+### 判定のしくみ
+
+- **撃破**：前回の取得からゴールドが `min_gold_gain`（既定 10）以上増えたか、CS が増えたら、撃破の候補とする。候補どうしが `merge_window`（既定 2 秒）以内なら同じキャンプとみなし、最後の候補の時刻を撃破時刻にする（狼、ラプター、クルーグのように複数体いるキャンプのため）。
+- **リセット**：`gameTime` が `reset_tolerance`（既定 1 秒）より大きく戻ったら、試行を閉じて新しい試行を始める。
+- **切断**：取得が 2 秒続けて失敗したら、試行を閉じる。
+- **区間**：1 つ目のキャンプの区間は `clear_start`（既定 1:30、キャンプの出現時刻）から測る。2 つ目以降は前の撃破から測る。
+
+閾値はステップ 1 の実測で決める前の仮の値である。
+変えるときはアプリを閉じてから、データファイルの `settings` を編集する。
+データファイルの場所は、Mac が `~/Library/Application Support/dev.kumewata.jungleclear/store.json`、Windows が `%APPDATA%\dev.kumewata.jungleclear\store.json` である。
+
+### 検証
+
+```sh
+cd apps/jungle-clear
+pnpm build                                        # 型検査とフロントエンドのビルド
+cd src-tauri
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```

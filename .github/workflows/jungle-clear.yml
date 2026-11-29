@@ -1,0 +1,87 @@
+name: jungle-clear
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - apps/jungle-clear/**
+      - .github/workflows/jungle-clear.yml
+  pull_request:
+    paths:
+      - apps/jungle-clear/**
+      - .github/workflows/jungle-clear.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jungle-clear-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/jungle-clear
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/jungle-clear/pnpm-lock.yaml
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/jungle-clear/src-tauri
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check and build frontend
+        run: pnpm build
+
+      - name: Check Rust formatting
+        working-directory: apps/jungle-clear/src-tauri
+        run: cargo fmt --check
+
+      - name: Lint Rust
+        working-directory: apps/jungle-clear/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test Rust
+        working-directory: apps/jungle-clear/src-tauri
+        run: cargo test
+
+      - name: Build Windows installers
+        run: pnpm tauri build
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v7
+        with:
+          name: jungle-clear-windows
+          path: |
+            apps/jungle-clear/src-tauri/target/release/bundle/msi/*.msi
+            apps/jungle-clear/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
