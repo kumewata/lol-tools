@@ -10,6 +10,7 @@ import {
   championValue,
   parseChampion,
   parsePeriod,
+  periodNote,
   periodValue,
   spread,
   statsBody,
@@ -34,6 +35,7 @@ const camp = (over: Partial<CampStats> = {}): CampStats => ({
 const stats = (over: Partial<Stats> = {}): Stats => ({
   trials: 3,
   aborted: 0,
+  early_kills: 0,
   rows: [camp(), camp({ camp: "gromp", segment: { count: 3, best: 18, mean: 21, sd: 2.5 } })],
   most_variable: 1,
   champions: ["Talon"],
@@ -86,4 +88,16 @@ test("travel and fight say how many trials they come from", () => {
 test("aborted trials are counted in the header line only when included", () => {
   assert.match(statsBody(stats({ trials: 5, aborted: 2 }), { ...filter, include_aborted: true }), /完走 3 件、中断 2 件/);
   assert.match(statsBody(stats({ trials: 0 }), filter), /完走した試行がない/);
+});
+
+test("last N says whether it counts aborted trials", () => {
+  assert.equal(periodNote(filter), "");
+  assert.match(periodNote({ ...filter, period: { last: 10 } }), /直近 10 回は、完走した試行の新しい方から/);
+  assert.match(periodNote({ ...filter, period: { last: 10 }, include_aborted: true }), /完走と中断を合わせた試行/);
+  assert.match(statsBody(stats(), { ...filter, period: { last: 10 } }), /直近 10 回は/);
+});
+
+test("trials with a kill before its camp spawned are named", () => {
+  assert.doesNotMatch(statsBody(stats(), filter), /湧く前/);
+  assert.match(statsBody(stats({ early_kills: 3 }), filter), /湧く前の撃破（誤検出）がある 3 件は、その撃破から先を数えない/);
 });

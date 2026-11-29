@@ -15,6 +15,11 @@
 //! the starting 500 at level 1 with no CS (a reset before the first kill, or the
 //! game handing out starting gold).
 //!
+//! Gold that comes in before the next camp has spawned (0:55 after the trial
+//! began, gromp 1:07) cannot be that camp's: it is the shop (an undone
+//! purchase or a sale right after a reset). It is not gathered, and no kill is
+//! recorded before its camp spawned.
+//!
 //! The first attack on a camp is not in the API, so the time the champion
 //! starts taking damage stands in for it: the hit of camp `i` is the first
 //! sample after kill `i - 1` (or after the trial began) whose health went down.
@@ -90,7 +95,8 @@ struct Cluster {
 pub struct Tracker {
     cfg: DetectConfig,
     route_id: String,
-    camp_count: usize,
+    /// Seconds from the trial start until each route camp first spawns.
+    spawns: Vec<f64>,
     next_id: u64,
     prev: Option<Sample>,
     current: Option<Trial>,
@@ -103,11 +109,11 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    pub fn new(cfg: DetectConfig, route_id: String, camp_count: usize, first_id: u64) -> Self {
+    pub fn new(cfg: DetectConfig, route_id: String, spawns: Vec<f64>, first_id: u64) -> Self {
         Self {
             cfg,
             route_id,
-            camp_count,
+            spawns,
             next_id: first_id,
             prev: None,
             current: None,
@@ -132,7 +138,7 @@ impl Tracker {
             Some(p) => {
                 let passive = self.cfg.passive_gold_per_sec * (s.game_time - p.game_time).max(0.0);
                 let gain = s.gold - p.gold - passive;
-                if gain >= self.cfg.min_gold_gain && self.accepting() {
+                if gain >= self.cfg.min_gold_gain && self.spawned(s.game_time) {
                     let gold = self.pending.map_or(0.0, |c| c.gold) + gain;
                     self.pending = Some(Cluster {
                         last: s.game_time,
@@ -216,10 +222,10 @@ impl Tracker {
     }
 
     /// Switches route. The running trial is closed; the next sample starts a new one.
-    pub fn set_route(&mut self, route_id: String, camp_count: usize) -> Option<Trial> {
+    pub fn set_route(&mut self, route_id: String, spawns: Vec<f64>) -> Option<Trial> {
         let closed = self.close();
         self.route_id = route_id;
-        self.camp_count = camp_count;
+        self.spawns = spawns;
         self.prev = None;
         closed
     }
@@ -257,7 +263,16 @@ impl Tracker {
     fn accepting(&self) -> bool {
         self.current
             .as_ref()
-            .is_some_and(|t| t.kills.len() < self.camp_count)
+            .is_some_and(|t| t.kills.len() < self.spawns.len())
+    }
+
+    /// Whether the next camp of the running trial is up at game time `t`.
+    fn spawned(&self, t: f64) -> bool {
+        self.current.as_ref().is_some_and(|trial| {
+            self.spawns
+                .get(trial.kills.len())
+                .is_some_and(|&spawn| t - trial.started_at >= spawn)
+        })
     }
 
     fn start(&mut self, game_time: f64) {
@@ -281,13 +296,16 @@ impl Tracker {
 
     fn push_kill(&mut self, t: f64) {
         self.pending = None;
+        if !self.spawned(t) {
+            return;
+        }
         // A first drop after `t` came after this camp's last jump, so it is the next camp's.
         let hit = self.first_hit.filter(|&h| h <= t);
         self.first_hit = self.hit_after_pending.take().filter(|&h| h > t);
         if let Some(trial) = self.current.as_mut() {
             trial.hits.push(hit);
             trial.kills.push(t);
-            if trial.kills.len() >= self.camp_count {
+            if trial.kills.len() >= self.spawns.len() {
                 trial.status = TrialStatus::Completed;
             }
         }
@@ -334,7 +352,13 @@ mod tests {
     }
 
     fn tracker(camps: usize) -> Tracker {
-        Tracker::new(DetectConfig::default(), "r".into(), camps, 1)
+        Tracker::new(DetectConfig::default(), "r".into(), vec![0.0; camps], 1)
+    }
+
+    /// A tracker on a route whose camps spawn as in the game (0:55, gromp 1:07).
+    fn route_tracker(camps: &[crate::model::Camp]) -> Tracker {
+        let spawns = camps.iter().map(|c| c.first_spawn()).collect();
+        Tracker::new(DetectConfig::default(), "r".into(), spawns, 1)
     }
 
     /// Feeds samples every 0.25 s from `from` to `to` with constant gold, level and CS.
@@ -507,6 +531,38 @@ mod tests {
         assert_eq!(t.current().unwrap().started_at, 40.25);
     }
 
+    /// Reset, buy the starting item and undo the purchase (a refund the API
+    /// shows as gold coming in), reset again: the refund is no camp.
+    #[test]
+    fn refund_right_after_a_reset_is_not_a_kill() {
+        let mut t = route_tracker(&blue_route());
+        idle(&mut t, 180.0, 190.0, 816.0, 3, 20);
+        t.feed(s(190.25, 500.0, 1, 0)); // reset
+        idle(&mut t, 190.5, 191.0, 500.0, 1, 0);
+        t.feed(s(191.25, 50.0, 1, 0)); // bought the jungle item
+        idle(&mut t, 191.5, 191.5, 50.0, 1, 0);
+        t.feed(s(191.75, 452.0, 1, 0)); // undid it: +402 gold, not 500
+        idle(&mut t, 192.0, 200.0, 452.0, 1, 0);
+        // Reset again before any camp spawned.
+        assert_eq!(t.feed(s(200.25, 500.0, 1, 0)), None);
+    }
+
+    #[test]
+    fn no_kill_before_its_camp_spawns() {
+        use crate::model::Camp::{Blue, Gromp};
+        // Gromp first: up at 1:07, not 0:55.
+        let mut t = route_tracker(&[Gromp, Blue]);
+        idle(&mut t, 0.0, 60.0, 500.0, 1, 0);
+        t.feed(s(60.25, 590.0, 1, 0)); // a sale at 1:00
+        idle(&mut t, 60.5, 66.0, 590.0, 1, 0);
+        t.manual_split(); // and a stray click
+        assert!(t.current().unwrap().kills.is_empty());
+        idle(&mut t, 66.25, 80.0, 590.0, 1, 0);
+        t.feed(s(80.25, 680.0, 2, 0)); // gromp
+        idle(&mut t, 80.5, 85.0, 680.0, 2, 0);
+        assert_eq!(t.current().unwrap().kills, vec![80.25]);
+    }
+
     #[test]
     fn reset_without_kills_drops_the_trial() {
         let mut t = tracker(3);
@@ -561,11 +617,20 @@ mod tests {
         assert!(t.current().unwrap().kills.is_empty());
     }
 
+    /// The camps of the probe runs: blue → gromp → wolves → raptors → red → krugs.
+    fn blue_route() -> Vec<crate::model::Camp> {
+        builtin_routes()
+            .into_iter()
+            .find(|r| r.id == "blue-6")
+            .unwrap()
+            .camps
+    }
+
     /// Replays a fixture made by `probe/to_fixture.py` the way the poll loop
     /// does (8 failed polls in a row disconnect). Returns every closed trial
     /// plus the one still running.
-    fn replay(fixture: &str, camps: usize) -> Vec<Trial> {
-        let mut t = tracker(camps);
+    fn replay(fixture: &str) -> Vec<Trial> {
+        let mut t = route_tracker(&blue_route());
         let mut trials = Vec::new();
         let mut failures = 0;
         for line in fixture.lines() {
@@ -606,7 +671,7 @@ mod tests {
     /// full clear, reset, full clear, reset.
     #[test]
     fn probe_run1_two_full_clears() {
-        let trials = replay(include_str!("../fixtures/probe-run1.csv"), 6);
+        let trials = replay(include_str!("../fixtures/probe-run1.csv"));
         assert_eq!(trials.len(), 2, "{trials:?}");
         for trial in &trials {
             assert_eq!(trial.status, TrialStatus::Completed);
@@ -632,7 +697,7 @@ mod tests {
     /// after blue, gromp and wolves.
     #[test]
     fn probe_run2_reset_mid_clear_is_aborted() {
-        let trials = replay(include_str!("../fixtures/probe-run2.csv"), 6);
+        let trials = replay(include_str!("../fixtures/probe-run2.csv"));
         assert_eq!(trials.len(), 1, "{trials:?}");
         let trial = &trials[0];
         assert_eq!(trial.status, TrialStatus::Aborted);
@@ -726,7 +791,7 @@ mod tests {
     /// full clear, a reset after blue and part of the next camps, full clear.
     #[test]
     fn probe_run_hp1_hits_every_camp() {
-        let trials = replay(include_str!("../fixtures/probe-run-hp1.csv"), 6);
+        let trials = replay(include_str!("../fixtures/probe-run-hp1.csv"));
         let full: Vec<&Trial> = trials
             .iter()
             .filter(|t| t.status == TrialStatus::Completed)

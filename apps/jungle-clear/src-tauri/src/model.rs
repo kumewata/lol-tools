@@ -33,6 +33,13 @@ pub struct Route {
     pub builtin: bool,
 }
 
+impl Route {
+    /// Seconds from a trial's start until each camp first spawns.
+    pub fn spawns(&self) -> Vec<f64> {
+        self.camps.iter().map(|c| c.first_spawn()).collect()
+    }
+}
+
 /// Reference ("お手本") times for one route, in in-game clock seconds
 /// (the clock a practice-tool reset sets back to 0:00).
 /// `kills[i]` is when `route.camps[i]` died.
@@ -249,6 +256,19 @@ impl Trial {
         (0..self.kills.len())
             .map(|i| self.mark(MarkKind::LeaveStart, i))
             .collect()
+    }
+
+    /// How many kills, from the first, came after their camp of `camps`
+    /// spawned. Trials recorded before the tracker checked this may hold a
+    /// kill before its camp was up (shop gold read as a kill); that kill and
+    /// every later one are not real, since each later kill belongs to the
+    /// camp before the one it is filed under.
+    pub fn spawned_kills(&self, camps: &[Camp]) -> usize {
+        self.kills
+            .iter()
+            .zip(camps)
+            .take_while(|&(&k, c)| k - self.started_at >= c.first_spawn())
+            .count()
     }
 
     /// A reference with this trial's kills and fight starts on the in-game
@@ -638,6 +658,22 @@ mod tests {
             reference.fight_start_sources,
             [Some(StartSource::Hit), None]
         );
+    }
+
+    #[test]
+    fn kills_before_their_camp_spawned_end_the_real_ones() {
+        let mut trial = three_camps();
+        trial.started_at = 1000.0;
+        trial.kills = vec![1080.0, 1100.0, 1120.0];
+        let camps = [Camp::Blue, Camp::Gromp, Camp::Wolves];
+        assert_eq!(trial.spawned_kills(&camps), 3);
+        // Blue "killed" 1.3 s in: nothing after it counts either.
+        trial.kills = vec![1001.3, 1080.0, 1100.0];
+        assert_eq!(trial.spawned_kills(&camps), 0);
+        // Gromp first spawns at 1:07, so a kill at 1:00 is too early.
+        trial.kills = vec![1060.0];
+        assert_eq!(trial.spawned_kills(&[Camp::Gromp]), 0);
+        assert_eq!(trial.spawned_kills(&[Camp::Blue]), 1);
     }
 
     #[test]

@@ -44,6 +44,9 @@ struct TrialView {
     #[serde(flatten)]
     trial: Trial,
     rows: Vec<SplitRow>,
+    /// Kills left out of `rows`: one recorded before its camp spawned (see
+    /// `Trial::spawned_kills`) and every kill after it.
+    ignored_kills: usize,
     /// Where the most time was lost to the reference, if anywhere.
     loss: Option<Loss>,
     /// The overall delta split into travel and fight.
@@ -78,7 +81,12 @@ impl App {
     fn new(path: PathBuf) -> Self {
         let store = Store::load(&path);
         let route = store.active_route();
-        let tracker = Tracker::new(store.settings.detect, route.id, route.camps.len(), now_ms());
+        let tracker = Tracker::new(
+            store.settings.detect,
+            route.id.clone(),
+            route.spawns(),
+            now_ms(),
+        );
         Self {
             store,
             path,
@@ -119,6 +127,11 @@ impl App {
             .unwrap_or_default();
         let rows = trial_rows(&camps, trial, self.store.active_reference(&trial.route_id));
         TrialView {
+            // Without its route there is nothing to check against.
+            ignored_kills: match camps.is_empty() {
+                true => 0,
+                false => trial.kills.len() - trial.spawned_kills(&camps),
+            },
             trial: trial.clone(),
             loss: biggest_loss(&rows),
             breakdown: breakdown(&rows),
@@ -175,7 +188,7 @@ impl App {
     }
 
     fn select_route(&mut self, route: Route) {
-        let closed = self.tracker.set_route(route.id.clone(), route.camps.len());
+        let closed = self.tracker.set_route(route.id.clone(), route.spawns());
         self.store.selected_route = Some(route.id);
         self.record(closed);
         self.save();
@@ -310,6 +323,10 @@ fn reference_from_trial(app: Shared, trial_id: u64, name: String) -> Result<Snap
             .iter()
             .find(|t| t.id == trial_id)
             .ok_or("試行が見つかりません")?;
+        let camps = a.store.route(&trial.route_id).map(|r| r.camps);
+        if camps.is_some_and(|c| trial.spawned_kills(&c) < trial.kills.len()) {
+            return Err("キャンプが湧く前の撃破がある試行はお手本にできません".into());
+        }
         let reference = trial
             .to_reference(format!("ref-{}", now_ms()), reference_name(&name))
             .ok_or("お手本にできるのは完走した試行だけです")?;
