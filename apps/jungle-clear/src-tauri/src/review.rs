@@ -9,7 +9,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::compare::{Loss, SplitRow, biggest_loss, trial_rows};
-use crate::model::{Camp, Mark, MarkKind, Reference, Trial, TrialStatus};
+use crate::model::{Camp, MarkKind, Reference, Trial, TrialStatus};
 use crate::recording::{self, Recording};
 
 /// Seconds of video before a kill that a row click seeks to.
@@ -40,7 +40,10 @@ pub struct ReviewRow {
     /// Detected start of taking damage (`split.hit` is the attack-start mark
     /// when there is one).
     pub detected_hit: Option<f64>,
-    pub attack_start: Option<f64>,
+    /// Video seconds of the kill and of the attack-start mark, for telling
+    /// which camp's segment the playback is in and where `A` would mark.
+    pub kill_video: Option<f64>,
+    pub attack_start_video: Option<f64>,
 }
 
 pub fn review_rows(
@@ -76,7 +79,8 @@ pub fn review_rows(
                 travel_seek: video(previous_kill.map(|k| k - LEAD_BEFORE_TRAVEL)),
                 fight_seek: video(start.map(|s| s - LEAD_BEFORE_FIGHT)),
                 detected_hit: trial.hits.get(i).copied().flatten().map(rel),
-                attack_start: trial.mark(MarkKind::AttackStart, i).map(rel),
+                kill_video: video(kill),
+                attack_start_video: video(trial.mark(MarkKind::AttackStart, i)),
             }
         })
         .collect()
@@ -333,18 +337,24 @@ fn with_trial(
     app: &Apps,
     state: &Reviewing,
     trial_id: u64,
-    f: impl FnOnce(&mut Trial, Option<&Recording>) -> Result<(), String>,
+    f: impl FnOnce(&mut Trial, &[Camp], Option<&Recording>) -> Result<(), String>,
 ) -> Result<ReviewView, String> {
     let mut state = state.lock().map_err(|e| e.to_string())?;
     // Read the recordings before taking the app lock so polling is not held up.
     let recordings = state.recordings(handle);
     let mut app = app.lock().map_err(|e| e.to_string())?;
-    let trial = app
+    let index = app
         .store
         .trials
-        .iter_mut()
-        .find(|t| t.id == trial_id)
+        .iter()
+        .position(|t| t.id == trial_id)
         .ok_or("試行が見つかりません")?;
+    let camps = app
+        .store
+        .route(&app.store.trials[index].route_id)
+        .map(|r| r.camps)
+        .unwrap_or_default();
+    let trial = &mut app.store.trials[index];
     if trial.status == TrialStatus::InProgress {
         return Err("計測中の試行は見直せません".into());
     }
@@ -361,7 +371,7 @@ fn with_trial(
     if let Some(r) = recording {
         trial.recording = Some(r.id.clone());
     }
-    f(trial, recording)?;
+    f(trial, &camps, recording)?;
     let trial = trial.clone();
     if trial != before {
         app.save();
@@ -378,11 +388,6 @@ fn with_trial(
         }
         _ => None,
     };
-    let camps = app
-        .store
-        .route(&trial.route_id)
-        .map(|r| r.camps)
-        .unwrap_or_default();
     let reference = app.store.active_reference(&trial.route_id);
     Ok(ReviewView {
         trial_id,
@@ -412,10 +417,25 @@ pub fn review_open(
     if rescan {
         state.lock().map_err(|e| e.to_string())?.recordings = None;
     }
-    with_trial(&handle, &app, &state, trial_id, |_, _| Ok(()))
+    with_trial(&handle, &app, &state, trial_id, |_, _, _| Ok(()))
 }
 
-/// Sets a mark at video position `video_s` of the trial's recording.
+/// Where a mark was set: the camp and the in-game time.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct MarkSet {
+    pub camp: Camp,
+    pub at: f64,
+}
+
+#[derive(Serialize)]
+pub struct MarkedView {
+    #[serde(flatten)]
+    pub view: ReviewView,
+    pub marked: MarkSet,
+}
+
+/// Sets a mark at video position `video_s` of the trial's recording, on the
+/// next camp when `next` is set (see `Trial::set_mark`).
 #[tauri::command]
 pub fn review_set_mark(
     handle: AppHandle,
@@ -424,14 +444,30 @@ pub fn review_set_mark(
     trial_id: u64,
     kind: MarkKind,
     video_s: f64,
-) -> Result<ReviewView, String> {
-    with_trial(&handle, &app, &state, trial_id, |trial, recording| {
-        let game_time = recording
-            .ok_or("この試行の録画が見つかっていません")?
-            .game_time_at(video_s)
-            .ok_or("録画の位置をゲーム時刻にできません")?;
-        trial.set_mark(Mark { kind, game_time });
-        Ok(())
+    next: bool,
+) -> Result<MarkedView, String> {
+    let mut marked = None;
+    let view = with_trial(
+        &handle,
+        &app,
+        &state,
+        trial_id,
+        |trial, camps, recording| {
+            let game_time = recording
+                .ok_or("この試行の録画が見つかっていません")?
+                .game_time_at(video_s)
+                .ok_or("録画の位置をゲーム時刻にできません")?;
+            let camp = trial.set_mark(kind, game_time, next, camps.len())?;
+            marked = Some(MarkSet {
+                camp: camps[camp],
+                at: game_time - trial.started_at,
+            });
+            Ok(())
+        },
+    )?;
+    Ok(MarkedView {
+        view,
+        marked: marked.ok_or("印を付けられませんでした")?,
     })
 }
 
@@ -443,7 +479,7 @@ pub fn review_undo_mark(
     state: Reviewing,
     trial_id: u64,
 ) -> Result<ReviewView, String> {
-    with_trial(&handle, &app, &state, trial_id, |trial, _| {
+    with_trial(&handle, &app, &state, trial_id, |trial, _, _| {
         trial.marks.pop();
         Ok(())
     })
@@ -452,6 +488,7 @@ pub fn review_undo_mark(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Mark;
     use crate::recording::SyncPoint;
 
     fn trial(marks: Vec<Mark>) -> Trial {
@@ -632,6 +669,7 @@ mod tests {
         let plain = review_rows(&camps, &trial(Vec::new()), None, Some(&recording()));
         assert!(close(plain[0].split.kill, 80.0));
         assert!(close(plain[0].detected_hit, 57.0));
+        assert!(!plain[0].split.start_marked);
         // Blue spawns at 0:55, so travel is 2 s and the fight 23 s.
         assert!(close(plain[0].split.travel, 2.0));
         assert!(close(plain[0].split.fight, 23.0));
@@ -651,18 +689,22 @@ mod tests {
             Mark {
                 kind: MarkKind::AttackStart,
                 game_time: 156.0,
+                camp: None,
             },
             Mark {
                 kind: MarkKind::LeaveStart,
                 game_time: 179.0,
+                camp: None,
             },
             Mark {
                 kind: MarkKind::AttackStart,
                 game_time: 185.0,
+                camp: None,
             },
         ]);
         let rows = review_rows(&camps, &marked, None, Some(&recording()));
-        assert!(close(rows[0].attack_start, 56.0));
+        assert!(close(rows[0].split.hit, 56.0));
+        assert!(rows[0].split.start_marked);
         assert!(close(rows[0].detected_hit, 57.0));
         assert!(close(rows[0].split.travel, 1.0));
         assert!(close(rows[0].split.fight, 24.0));

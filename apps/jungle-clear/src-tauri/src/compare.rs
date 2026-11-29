@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::model::{Camp, Reference, Trial};
+use crate::model::{Camp, MarkKind, Reference, Trial};
 
 /// One line of the split table.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -13,6 +13,8 @@ pub struct SplitRow {
     /// In-game time the champion started taking damage at this camp, the
     /// stand-in for the first attack.
     pub hit: Option<f64>,
+    /// `hit` is an attack-start mark set on the recording, not a detected hit.
+    pub start_marked: bool,
     /// `hit` minus the previous kill (or the first spawn), 0 when the camp was
     /// already hitting back before the previous kill.
     pub travel: Option<f64>,
@@ -30,6 +32,8 @@ pub struct SplitRow {
     /// previous kill.
     pub actual_travel: Option<f64>,
     pub ref_kill: Option<f64>,
+    /// In-game time the reference's fight at this camp began.
+    pub ref_hit: Option<f64>,
     pub ref_segment: Option<f64>,
     pub ref_travel: Option<f64>,
     pub ref_fight: Option<f64>,
@@ -123,23 +127,26 @@ pub fn split_rows(camps: &[Camp], own: Times, reference: Option<Times>) -> Vec<S
             let fight = o.and_then(|o| o.fight);
             let ref_travel = r.and_then(|r| r.travel);
             let ref_fight = r.and_then(|r| r.fight);
+            let ref_hit = r.and_then(|r| r.hit);
             SplitRow {
                 camp,
                 kill,
                 segment,
                 hit,
+                start_marked: false,
                 travel,
                 fight,
                 leave: o.and_then(|o| o.leave),
                 overlap: o.and_then(|o| o.overlap),
                 actual_travel: o.and_then(|o| o.actual_travel),
                 ref_kill,
+                ref_hit,
                 ref_segment,
                 ref_travel,
                 ref_fight,
                 segment_delta: diff(segment, ref_segment),
                 total_delta: diff(kill, ref_kill),
-                hit_delta: diff(hit, r.and_then(|r| r.hit)),
+                hit_delta: diff(hit, ref_hit),
                 travel_delta: diff(travel, ref_travel),
                 fight_delta: diff(fight, ref_fight),
             }
@@ -166,7 +173,11 @@ pub fn trial_rows(camps: &[Camp], trial: &Trial, reference: Option<&Reference>) 
         hits: &r.fight_starts,
         leaves: &[],
     });
-    split_rows(camps, own, reference)
+    let mut rows = split_rows(camps, own, reference);
+    for (i, row) in rows.iter_mut().enumerate().take(kills.len()) {
+        row.start_marked = trial.mark(MarkKind::AttackStart, i).is_some();
+    }
+    rows
 }
 
 /// Deltas this small are noise: without an attack-start mark the fight start
@@ -447,6 +458,55 @@ mod tests {
         // Hit red before leaving the raptors at all: no walk.
         let rows = split_rows(&[Raptors, Red], times(&[Some(97.0), None]), None);
         assert!(close(rows[1].actual_travel, 0.0));
+    }
+
+    #[test]
+    fn next_camp_marked_before_the_previous_kill() {
+        use crate::model::TrialStatus;
+        let mut trial = Trial {
+            id: 1,
+            route_id: "red-6".into(),
+            started_at: 1000.0,
+            started_at_ms: None,
+            kills: vec![1100.0, 1120.0],
+            hits: vec![Some(1081.0), Some(1100.5)],
+            status: TrialStatus::Completed,
+            marks: Vec::new(),
+            recording: None,
+        };
+        // Raptors attacked at 80, left at 95, red attacked at 96.5 (Shift+A
+        // and a second A both put it on red), raptors died at 100.
+        trial
+            .set_mark(MarkKind::AttackStart, 1080.0, false, 2)
+            .unwrap();
+        trial
+            .set_mark(MarkKind::LeaveStart, 1095.0, false, 2)
+            .unwrap();
+        let mut by_shift = trial.clone();
+        by_shift
+            .set_mark(MarkKind::AttackStart, 1096.5, true, 2)
+            .unwrap();
+        trial
+            .set_mark(MarkKind::AttackStart, 1096.5, false, 2)
+            .unwrap();
+        assert_eq!(by_shift.fight_starts(), trial.fight_starts());
+        let reference = Reference {
+            id: "r".into(),
+            route_id: "red-6".into(),
+            name: "n".into(),
+            kills: vec![99.0, 118.0],
+            fight_starts: vec![Some(79.0), None],
+        };
+        let rows = trial_rows(&[Raptors, Red], &trial, Some(&reference));
+        assert!(close(rows[0].fight, 20.0));
+        assert!(close(rows[0].overlap, 5.0));
+        assert!(close(rows[1].hit, 96.5));
+        assert!(rows[1].start_marked);
+        assert!(close(rows[1].travel, 0.0));
+        assert!(close(rows[1].fight, 20.0));
+        assert!(close(rows[1].actual_travel, 1.5));
+        assert!(close(rows[0].ref_hit, 79.0));
+        assert_eq!(rows[1].ref_hit, None);
     }
 
     #[test]

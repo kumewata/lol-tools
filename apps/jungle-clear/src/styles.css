@@ -85,8 +85,9 @@ h2 {
   overflow-x: auto;
 }
 
-/* Cells stay on one line and the table scrolls sideways; headers may wrap. */
-.table-scroll td {
+/* Cells and headers stay on one line and the table scrolls sideways. */
+.table-scroll td,
+.table-scroll th {
   white-space: nowrap;
 }
 
@@ -134,6 +135,22 @@ td.primary {
 th.primary {
   color: var(--fg);
   font-weight: 600;
+}
+
+/* Column groups of the split table: 撃破, 殴り始め, 離脱開始, 解釈. */
+th.group {
+  text-align: center;
+  color: var(--fg);
+}
+
+.group-start {
+  border-left: 1px solid var(--line);
+}
+
+/* Where the own fight start came from (印 / 被弾). */
+.source {
+  color: var(--muted);
+  font-size: 0.75rem;
 }
 
 td.sub {
@@ -277,6 +294,20 @@ button:disabled {
 
 #review tr.seekable:hover td {
   background: var(--bg);
+}
+
+/* The segment under the playback (a mark goes there), and where A goes instead. */
+#review tbody td:first-child {
+  border-left: 4px solid transparent;
+}
+
+#review tr.now td:first-child {
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+
+#review tr.a-target td:first-child {
+  border-left: 4px dashed var(--accent);
 }
 
 kbd {

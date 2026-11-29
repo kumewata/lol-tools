@@ -155,6 +155,7 @@ mod tests {
             marks: vec![Mark {
                 kind: MarkKind::AttackStart,
                 game_time: 89.0,
+                camp: Some(0),
             }],
             recording: Some("rec".into()),
         }
