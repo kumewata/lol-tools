@@ -15,6 +15,7 @@
       <span id="clock" class="clock" title="試行の開始（ゲーム開始か最後のリセット）からの経過">--:--.-</span>
       <label>ルート <select id="route"></select></label>
       <label>お手本 <select id="reference"></select></label>
+      <button id="edit-reference" type="button" title="選んでいるお手本の名前と時刻を直す">編集</button>
       <button id="delete-reference" type="button" title="選んでいるお手本を削除">削除</button>
     </header>
 
@@ -65,9 +66,13 @@
           各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
         </p>
         <form id="reference-form">
+          <p id="reference-editing" class="editing" hidden>
+            <span id="reference-editing-text"></span>
+            <button id="reference-cancel" type="button">キャンセル</button>
+          </p>
           <div id="reference-fields" class="fields"></div>
           <label>名前 <input id="reference-name" placeholder="お手本" /></label>
-          <button type="submit">保存して選ぶ</button>
+          <button id="reference-submit" type="submit">保存して選ぶ</button>
         </form>
         <h3>この試行をお手本にする</h3>
         <p class="hint">
