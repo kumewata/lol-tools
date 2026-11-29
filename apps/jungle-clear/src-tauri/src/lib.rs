@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use compare::{SplitRow, Times, split_rows};
-use model::{Camp, Reference, Route, Trial, parse_clock};
+use model::{Camp, Reference, Route, Trial, parse_reference_times};
 use store::Store;
 use tracker::Tracker;
 
@@ -101,10 +101,9 @@ impl App {
             .route(&trial.route_id)
             .map(|r| r.camps)
             .unwrap_or_default();
-        // References are typed in as kill times, so they have no hits yet.
         let reference = self.store.active_reference(&trial.route_id).map(|r| Times {
             kills: &r.kills,
-            hits: &[],
+            hits: &r.fight_starts,
         });
         let kills: Vec<f64> = trial.kills.iter().map(|k| k - trial.started_at).collect();
         // Attack-start marks set on the recording take the place of hits.
@@ -152,6 +151,12 @@ impl App {
             history,
             route,
         }
+    }
+
+    fn add_reference(&mut self, reference: Reference) {
+        self.store.selected_reference = Some(reference.id.clone());
+        self.store.references.push(reference);
+        self.save();
     }
 
     fn select_route(&mut self, route: Route) {
@@ -215,34 +220,53 @@ fn select_reference(app: Shared, reference_id: Option<String>) -> Result<Snapsho
     })
 }
 
-/// Saves reference kill times ("1:42.3") for the active route and selects them.
+fn reference_name(name: &str) -> String {
+    match name.trim() {
+        "" => "お手本".to_string(),
+        n => n.to_string(),
+    }
+}
+
+/// Saves typed-in reference times ("1:42.3") for the active route and selects
+/// them: a kill and an optional fight start (blank when unknown) per camp.
 #[tauri::command]
-fn save_reference(app: Shared, name: String, times: Vec<String>) -> Result<Snapshot, String> {
+fn save_reference(
+    app: Shared,
+    name: String,
+    times: Vec<String>,
+    starts: Vec<String>,
+) -> Result<Snapshot, String> {
     with_app(&app, |a| {
         let route = a.store.active_route();
         if times.len() != route.camps.len() {
             return Err("キャンプの数だけ時刻を入れてください".into());
         }
-        let kills = times
-            .iter()
-            .map(|t| parse_clock(t))
-            .collect::<Result<Vec<_>, _>>()?;
-        if kills.windows(2).any(|w| w[1] <= w[0]) {
-            return Err("時刻はキャンプの順に増えていく必要があります".into());
-        }
-        let name = match name.trim() {
-            "" => "お手本".to_string(),
-            n => n.to_string(),
-        };
-        let reference = Reference {
+        let (kills, fight_starts) = parse_reference_times(&times, &starts)?;
+        a.add_reference(Reference {
             id: format!("ref-{}", now_ms()),
             route_id: route.id,
-            name,
+            name: reference_name(&name),
             kills,
-        };
-        a.store.selected_reference = Some(reference.id.clone());
-        a.store.references.push(reference);
-        a.save();
+            fight_starts,
+        });
+        Ok(())
+    })
+}
+
+/// Turns a completed trial into a reference for its route and selects it.
+#[tauri::command]
+fn reference_from_trial(app: Shared, trial_id: u64, name: String) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        let trial = a
+            .store
+            .trials
+            .iter()
+            .find(|t| t.id == trial_id)
+            .ok_or("試行が見つかりません")?;
+        let reference = trial
+            .to_reference(format!("ref-{}", now_ms()), reference_name(&name))
+            .ok_or("お手本にできるのは完走した試行だけです")?;
+        a.add_reference(reference);
         Ok(())
     })
 }
@@ -330,6 +354,7 @@ pub fn run() {
             save_route,
             select_reference,
             save_reference,
+            reference_from_trial,
             delete_reference,
             manual_split,
             undo_split,

@@ -33,7 +33,7 @@ pub struct Route {
     pub builtin: bool,
 }
 
-/// Reference ("お手本") kill times for one route, in in-game clock seconds
+/// Reference ("お手本") times for one route, in in-game clock seconds
 /// (the clock a practice-tool reset sets back to 0:00).
 /// `kills[i]` is when `route.camps[i]` died.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,6 +42,10 @@ pub struct Reference {
     pub route_id: String,
     pub name: String,
     pub kills: Vec<f64>,
+    /// `fight_starts[i]` is when the fight at `route.camps[i]` began, `None`
+    /// where it is unknown. References saved before this field have it empty.
+    #[serde(default)]
+    pub fight_starts: Vec<Option<f64>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +132,26 @@ impl Trial {
             })
             .collect()
     }
+
+    /// A reference with this trial's kills and fight starts on the in-game
+    /// clock. `None` unless the trial finished its route.
+    pub fn to_reference(&self, id: String, name: String) -> Option<Reference> {
+        if self.status != TrialStatus::Completed {
+            return None;
+        }
+        let since_start = |t: f64| t - self.started_at;
+        Some(Reference {
+            id,
+            route_id: self.route_id.clone(),
+            name,
+            kills: self.kills.iter().copied().map(since_start).collect(),
+            fight_starts: self
+                .fight_starts()
+                .into_iter()
+                .map(|t| t.map(since_start))
+                .collect(),
+        })
+    }
 }
 
 pub fn builtin_routes() -> Vec<Route> {
@@ -170,6 +194,39 @@ pub fn parse_clock(text: &str) -> Result<f64, String> {
     }
 }
 
+/// Parses typed-in reference times, one kill and one optional fight start
+/// (blank when unknown) per camp, checking they are in order.
+pub fn parse_reference_times(
+    kills: &[String],
+    starts: &[String],
+) -> Result<(Vec<f64>, Vec<Option<f64>>), String> {
+    if starts.len() != kills.len() {
+        return Err("キャンプの数だけ時刻を入れてください".into());
+    }
+    let kills = kills
+        .iter()
+        .map(|t| parse_clock(t))
+        .collect::<Result<Vec<_>, _>>()?;
+    if kills.windows(2).any(|w| w[1] <= w[0]) {
+        return Err("撃破時刻はキャンプの順に増えていく必要があります".into());
+    }
+    let starts = starts
+        .iter()
+        .map(|t| match t.trim() {
+            "" => Ok(None),
+            t => parse_clock(t).map(Some),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if starts
+        .iter()
+        .zip(&kills)
+        .any(|(s, &k)| s.is_some_and(|s| s > k))
+    {
+        return Err("殴り始めは、そのキャンプの撃破より前にしてください".into());
+    }
+    Ok((kills, starts))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +265,52 @@ mod tests {
         );
         assert_eq!(trial.mark(MarkKind::LeaveStart, 1), Some(81.0));
         assert_eq!(trial.fight_starts(), [Some(55.5), Some(82.0)]);
+    }
+
+    #[test]
+    fn completed_trial_becomes_a_reference_on_the_in_game_clock() {
+        let mut trial = Trial {
+            id: 1,
+            route_id: "blue-6".into(),
+            started_at: 1000.0,
+            kills: vec![1080.0, 1100.0],
+            hits: vec![Some(1056.0), None],
+            status: TrialStatus::Aborted,
+            marks: vec![Mark {
+                kind: MarkKind::AttackStart,
+                game_time: 1055.0,
+            }],
+            recording: None,
+        };
+        assert_eq!(trial.to_reference("r".into(), "n".into()), None);
+        trial.status = TrialStatus::Completed;
+        let reference = trial.to_reference("r".into(), "n".into()).unwrap();
+        assert_eq!(reference.route_id, "blue-6");
+        assert_eq!(reference.kills, [80.0, 100.0]);
+        assert_eq!(reference.fight_starts, [Some(55.0), None]);
+    }
+
+    #[test]
+    fn reference_without_fight_starts_still_loads() {
+        let reference: Reference = serde_json::from_str(
+            r#"{"id":"ref-1","route_id":"red-6","name":"お手本","kills":[80.0,95.5]}"#,
+        )
+        .unwrap();
+        assert_eq!(reference.kills, [80.0, 95.5]);
+        assert!(reference.fight_starts.is_empty());
+    }
+
+    #[test]
+    fn reference_times_take_optional_fight_starts() {
+        let strings = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            parse_reference_times(&strings(&["1:20", "1:40.5"]), &strings(&["0:56", " "])),
+            Ok((vec![80.0, 100.5], vec![Some(56.0), None]))
+        );
+        assert!(parse_reference_times(&strings(&["1:20"]), &strings(&["1:21"])).is_err());
+        assert!(parse_reference_times(&strings(&["1:20", "1:10"]), &strings(&["", ""])).is_err());
+        assert!(parse_reference_times(&strings(&["1:20"]), &strings(&[])).is_err());
+        assert!(parse_reference_times(&strings(&["1:20"]), &strings(&["x"])).is_err());
     }
 
     #[test]

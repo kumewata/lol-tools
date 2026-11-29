@@ -55,11 +55,22 @@
 
       <section>
         <h2>お手本タイムの入力</h2>
-        <p class="hint">各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。</p>
+        <p class="hint">
+          各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
+        </p>
         <form id="reference-form">
           <div id="reference-fields" class="fields"></div>
           <label>名前 <input id="reference-name" placeholder="お手本" /></label>
           <button type="submit">保存して選ぶ</button>
+        </form>
+        <h3>この試行をお手本にする</h3>
+        <p class="hint">
+          完走した試行の撃破と殴り始めをお手本にする。殴り始めは、録画で印を打ったキャンプは印、ほかは被弾開始を使う。
+        </p>
+        <form id="reference-trial-form">
+          <select id="reference-trial"></select>
+          <label>名前 <input id="reference-trial-name" placeholder="お手本" /></label>
+          <button type="submit">お手本にして選ぶ</button>
         </form>
       </section>
 

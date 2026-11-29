@@ -29,6 +29,10 @@ pub struct SplitRow {
     pub total_delta: Option<f64>,
     /// `hit - ref_hit`: how far behind the reference the camp was reached.
     pub hit_delta: Option<f64>,
+    /// `travel - ref_travel` and `fight - ref_fight`. They add up to
+    /// `segment_delta`, so they say where the cumulative delta grew.
+    pub travel_delta: Option<f64>,
+    pub fight_delta: Option<f64>,
 }
 
 /// Kill and hit times of one run, in in-game seconds (since the game or the
@@ -92,20 +96,26 @@ pub fn split_rows(camps: &[Camp], own: Times, reference: Option<Times>) -> Vec<S
             let kill = o.map(|o| o.kill);
             let ref_kill = r.map(|r| r.kill);
             let hit = o.and_then(|o| o.hit);
+            let travel = o.and_then(|o| o.travel);
+            let fight = o.and_then(|o| o.fight);
+            let ref_travel = r.and_then(|r| r.travel);
+            let ref_fight = r.and_then(|r| r.fight);
             SplitRow {
                 camp,
                 kill,
                 segment,
                 hit,
-                travel: o.and_then(|o| o.travel),
-                fight: o.and_then(|o| o.fight),
+                travel,
+                fight,
                 ref_kill,
                 ref_segment,
-                ref_travel: r.and_then(|r| r.travel),
-                ref_fight: r.and_then(|r| r.fight),
+                ref_travel,
+                ref_fight,
                 segment_delta: diff(segment, ref_segment),
                 total_delta: diff(kill, ref_kill),
                 hit_delta: diff(hit, r.and_then(|r| r.hit)),
+                travel_delta: diff(travel, ref_travel),
+                fight_delta: diff(fight, ref_fight),
             }
         })
         .collect()
@@ -244,5 +254,48 @@ mod tests {
         assert!(close(rows[1].hit_delta, 2.0));
         assert!(close(rows[1].ref_travel, 2.0));
         assert!(close(rows[1].ref_fight, 18.0));
+    }
+
+    #[test]
+    fn travel_and_fight_deltas_split_the_segment_delta() {
+        let rows = split_rows(
+            &[Blue, Gromp, Wolves],
+            Times {
+                kills: &[78.0, 99.0, 120.0],
+                hits: &[Some(56.0), Some(81.0), None],
+            },
+            Some(Times {
+                kills: &[77.0, 97.0, 118.0],
+                hits: &[Some(55.5), Some(79.0), Some(100.0)],
+            }),
+        );
+        // Gromp: travel 3.0 vs 2.0, fight 18.0 vs 18.0.
+        assert!(close(rows[1].travel_delta, 1.0));
+        assert!(close(rows[1].fight_delta, 0.0));
+        for row in &rows[..2] {
+            let sum = row.travel_delta.unwrap() + row.fight_delta.unwrap();
+            assert!(close(row.segment_delta, sum), "{row:?}");
+        }
+        // Wolves has no own hit, so only the segment compares.
+        assert!(close(rows[2].segment_delta, 0.0));
+        assert_eq!(rows[2].travel_delta, None);
+        assert_eq!(rows[2].fight_delta, None);
+        assert_eq!(rows[2].hit_delta, None);
+    }
+
+    #[test]
+    fn deltas_need_hits_on_both_sides() {
+        let rows = split_rows(
+            &[Blue],
+            kills(&[78.0]),
+            Some(Times {
+                kills: &[77.0],
+                hits: &[Some(55.5)],
+            }),
+        );
+        assert!(close(rows[0].ref_travel, 0.5));
+        assert_eq!(rows[0].travel_delta, None);
+        assert_eq!(rows[0].fight_delta, None);
+        assert_eq!(rows[0].hit_delta, None);
     }
 }
