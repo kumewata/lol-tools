@@ -1,0 +1,244 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+// Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
+type Camp = "blue" | "gromp" | "wolves" | "raptors" | "red" | "krugs" | "scuttle";
+type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
+type Reference = { id: string; route_id: string; name: string; kills: number[] };
+type SplitRow = {
+  camp: Camp;
+  kill: number | null;
+  segment: number | null;
+  ref_kill: number | null;
+  ref_segment: number | null;
+  segment_delta: number | null;
+  total_delta: number | null;
+};
+type TrialView = {
+  id: number;
+  route_id: string;
+  started_at: number;
+  kills: number[];
+  status: "in_progress" | "completed" | "aborted";
+  rows: SplitRow[];
+};
+type Snapshot = {
+  connected: boolean;
+  game_time: number | null;
+  trial_time: number | null;
+  routes: Route[];
+  route: Route;
+  references: Reference[];
+  reference_id: string | null;
+  current: TrialView | null;
+  history: TrialView[];
+};
+
+const CAMP_LABELS: Record<Camp, string> = {
+  blue: "青バフ",
+  gromp: "グロンプ",
+  wolves: "ウルフ",
+  raptors: "ラプター",
+  red: "赤バフ",
+  krugs: "クルーグ",
+  scuttle: "スカトル",
+};
+const STATUS_LABELS: Record<TrialView["status"], string> = {
+  in_progress: "計測中",
+  completed: "完走",
+  aborted: "中断",
+};
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+function clock(seconds: number | null): string {
+  if (seconds === null) return "--:--.-";
+  const m = Math.floor(seconds / 60);
+  const s = (seconds - m * 60).toFixed(1).padStart(4, "0");
+  return `${m}:${s}`;
+}
+
+function duration(seconds: number | null): string {
+  return seconds === null ? "" : `${seconds.toFixed(1)}秒`;
+}
+
+function delta(seconds: number | null): string {
+  if (seconds === null) return "";
+  const cls = seconds > 0.05 ? "slower" : seconds < -0.05 ? "faster" : "even";
+  const sign = seconds > 0 ? "+" : "";
+  return `<span class="${cls}">${sign}${seconds.toFixed(1)}</span>`;
+}
+
+function escapeHtml(text: string): string {
+  const el = document.createElement("span");
+  el.textContent = text;
+  return el.innerHTML;
+}
+
+function splitTable(rows: SplitRow[]): string {
+  const body = rows
+    .map(
+      (r) => `<tr>
+        <td>${CAMP_LABELS[r.camp]}</td>
+        <td>${r.kill === null ? "" : clock(r.kill)}</td>
+        <td>${duration(r.segment)}</td>
+        <td>${duration(r.ref_segment)}</td>
+        <td>${delta(r.segment_delta)}</td>
+        <td>${delta(r.total_delta)}</td>
+      </tr>`,
+    )
+    .join("");
+  return `<table>
+    <thead><tr><th>キャンプ</th><th>撃破</th><th>区間</th><th>お手本区間</th><th>区間差</th><th>累計差</th></tr></thead>
+    <tbody>${body}</tbody>
+  </table>`;
+}
+
+function lastKill(trial: TrialView): number | null {
+  const done = trial.rows.filter((r) => r.kill !== null);
+  return done.length ? done[done.length - 1].kill : null;
+}
+
+function lastDelta(trial: TrialView): number | null {
+  const done = trial.rows.filter((r) => r.total_delta !== null);
+  return done.length ? done[done.length - 1].total_delta : null;
+}
+
+/** Replaces a select's options only when they change, so an open dropdown stays open. */
+function setOptions(select: HTMLSelectElement, options: [string, string][], selected: string) {
+  const key = JSON.stringify(options);
+  if (select.dataset.key !== key) {
+    select.innerHTML = options
+      .map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`)
+      .join("");
+    select.dataset.key = key;
+  }
+  select.value = selected;
+}
+
+let renderedRouteId: string | null = null;
+/** History entries the user expanded; the list is rebuilt on every snapshot. */
+const openTrials = new Set<number>();
+
+function render(s: Snapshot) {
+  $("status").textContent = s.connected ? "接続中" : "ゲーム待ち";
+  $("status").classList.toggle("connected", s.connected);
+  $("clock").textContent = clock(s.trial_time);
+
+  setOptions($("route"), s.routes.map((r) => [r.id, r.name]), s.route.id);
+  setOptions(
+    $("reference"),
+    [["", "なし"], ...s.references.map((r): [string, string] => [r.id, r.name])],
+    s.reference_id ?? "",
+  );
+  $<HTMLButtonElement>("delete-reference").disabled = s.reference_id === null;
+
+  const current = s.current;
+  $("trial-title").textContent = current
+    ? `現在の試行（${STATUS_LABELS[current.status]}、${current.kills.length}/${s.route.camps.length}）`
+    : "現在の試行";
+  $("current").innerHTML = splitTable(
+    current?.rows ??
+      s.route.camps.map((camp) => ({
+        camp,
+        kill: null,
+        segment: null,
+        ref_kill: null,
+        ref_segment: null,
+        segment_delta: null,
+        total_delta: null,
+      })),
+  );
+
+  $("history").innerHTML = s.history.length
+    ? s.history
+        .map(
+          (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
+            <summary>${STATUS_LABELS[t.status]} ・ ${t.kills.length}キャンプ ・ 最終撃破 ${clock(lastKill(t))} ${delta(lastDelta(t))}</summary>
+            ${splitTable(t.rows)}
+          </details>`,
+        )
+        .join("")
+    : `<p class="hint">まだ記録がない。</p>`;
+
+  if (renderedRouteId !== s.route.id) {
+    renderedRouteId = s.route.id;
+    $("reference-fields").innerHTML = s.route.camps
+      .map((camp) => `<label>${CAMP_LABELS[camp]} <input name="time" placeholder="1:42.3" required /></label>`)
+      .join("");
+  }
+}
+
+async function call(command: string, args: Record<string, unknown> = {}) {
+  try {
+    render(await invoke<Snapshot>(command, args));
+    $("error").hidden = true;
+  } catch (err) {
+    $("error").textContent = String(err);
+    $("error").hidden = false;
+  }
+}
+
+let routeDraft: Camp[] = [];
+
+function renderDraft() {
+  $("route-draft").textContent = routeDraft.length
+    ? routeDraft.map((c) => CAMP_LABELS[c]).join(" → ")
+    : "（キャンプを順に押す）";
+}
+
+window.addEventListener("DOMContentLoaded", async () => {
+  $("camp-buttons").innerHTML = (Object.keys(CAMP_LABELS) as Camp[])
+    .map((camp) => `<button type="button" data-camp="${camp}">${CAMP_LABELS[camp]}</button>`)
+    .join("");
+  $("camp-buttons").addEventListener("click", (e) => {
+    const camp = (e.target as HTMLElement).dataset.camp as Camp | undefined;
+    if (camp) {
+      routeDraft.push(camp);
+      renderDraft();
+    }
+  });
+  $("route-clear").addEventListener("click", () => {
+    routeDraft = [];
+    renderDraft();
+  });
+  $("route-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await call("save_route", { name: $<HTMLInputElement>("route-name").value, camps: routeDraft });
+    routeDraft = [];
+    renderDraft();
+  });
+
+  $("reference-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const times = [...$("reference-fields").querySelectorAll("input")].map((i) => i.value);
+    await call("save_reference", { name: $<HTMLInputElement>("reference-name").value, times });
+  });
+
+  $("route").addEventListener("change", (e) =>
+    call("select_route", { routeId: (e.target as HTMLSelectElement).value }),
+  );
+  $("reference").addEventListener("change", (e) =>
+    call("select_reference", { referenceId: (e.target as HTMLSelectElement).value || null }),
+  );
+  $("delete-reference").addEventListener("click", () => {
+    const id = $<HTMLSelectElement>("reference").value;
+    if (id) call("delete_reference", { referenceId: id });
+  });
+  // `toggle` does not bubble, so listen in the capture phase.
+  $("history").addEventListener(
+    "toggle",
+    (e) => {
+      const el = e.target as HTMLDetailsElement;
+      const id = Number(el.dataset.id);
+      if (el.open) openTrials.add(id);
+      else openTrials.delete(id);
+    },
+    true,
+  );
+  $("split").addEventListener("click", () => call("manual_split"));
+  $("undo").addEventListener("click", () => call("undo_split"));
+
+  await listen<Snapshot>("snapshot", (e) => render(e.payload));
+  await call("get_snapshot");
+});

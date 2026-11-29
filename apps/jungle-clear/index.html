@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Jungle Clear</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <header>
+      <span id="status" class="status">ゲーム待ち</span>
+      <span id="clock" class="clock" title="試行の開始（ゲーム開始か最後のリセット）からの経過">--:--.-</span>
+      <label>ルート <select id="route"></select></label>
+      <label>お手本 <select id="reference"></select></label>
+      <button id="delete-reference" type="button" title="選んでいるお手本を削除">削除</button>
+    </header>
+
+    <p id="error" class="error" hidden></p>
+
+    <main>
+      <section>
+        <h2 id="trial-title">現在の試行</h2>
+        <div id="current"></div>
+        <div class="actions">
+          <button id="split" type="button">手動で区切る</button>
+          <button id="undo" type="button">直前の区切りを取り消す</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>これまでの試行</h2>
+        <div id="history"></div>
+      </section>
+
+      <section>
+        <h2>お手本タイムの入力</h2>
+        <p class="hint">各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。</p>
+        <form id="reference-form">
+          <div id="reference-fields" class="fields"></div>
+          <label>名前 <input id="reference-name" placeholder="お手本" /></label>
+          <button type="submit">保存して選ぶ</button>
+        </form>
+      </section>
+
+      <section>
+        <h2>ルートを作る</h2>
+        <form id="route-form">
+          <div id="camp-buttons" class="camps"></div>
+          <p>順番: <span id="route-draft">（キャンプを順に押す）</span></p>
+          <label>名前 <input id="route-name" placeholder="例: 青始動 クルーグ抜き" /></label>
+          <button id="route-clear" type="button">やり直す</button>
+          <button type="submit">保存して選ぶ</button>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>
