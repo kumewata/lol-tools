@@ -21,6 +21,7 @@ export type CampStats = {
 export type Stats = {
   trials: number;
   aborted: number;
+  early_kills: number;
   rows: CampStats[];
   most_variable: number | null;
   champions: string[];
@@ -79,10 +80,20 @@ function partCell(s: Summary | null, of: number): string {
 }
 
 /** Whose trials are counted, in words. */
-function countLine(stats: Stats, filter: StatsFilter): string {
+export function countLine(stats: Stats, filter: StatsFilter): string {
   const completed = stats.trials - stats.aborted;
   const aborted = filter.include_aborted ? `、中断 ${stats.aborted} 件（到達したキャンプまで）` : "";
-  return `<p class="hint">完走 ${completed} 件${aborted}を集計。各キャンプの件数は、そのキャンプまで来た試行の数。</p>`;
+  const early = stats.early_kills
+    ? ` キャンプが湧く前の撃破（誤検出）がある ${stats.early_kills} 件は、その撃破から先を数えない。`
+    : "";
+  return `<p class="hint">完走 ${completed} 件${aborted}を集計。各キャンプの件数は、そのキャンプまで来た試行の数。${early}</p>`;
+}
+
+/** What "last N" counts from, which depends on the aborted switch. */
+export function periodNote(filter: StatsFilter): string {
+  if (typeof filter.period === "string") return "";
+  const from = filter.include_aborted ? "完走と中断を合わせた試行" : "完走した試行";
+  return `直近 ${filter.period.last} 回は、${from}の新しい方から数える。`;
 }
 
 /** Overall time: the last camp's kill. */
@@ -108,7 +119,7 @@ function variableLine(stats: Stats): string {
 
 export function statsBody(stats: Stats, filter: StatsFilter): string {
   if (stats.trials === 0) {
-    return `<p class="hint">絞り込みに合う${filter.include_aborted ? "" : "完走した"}試行がない。</p>`;
+    return `<p class="hint">絞り込みに合う${filter.include_aborted ? "" : "完走した"}試行がない。${periodNote(filter)}</p>`;
   }
   const hasRef = stats.rows.some((r) => r.ref_kill !== null);
   const body = stats.rows
@@ -133,7 +144,8 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
     })
     .join("");
   const refHead = (title: string, label: string) => (hasRef ? `<th title="${title}">${label}</th>` : "");
-  return `${totalLine(stats.rows, hasRef)}${variableLine(stats)}${countLine(stats, filter)}<div class="table-scroll"><table class="stats">
+  const note = periodNote(filter);
+  return `${totalLine(stats.rows, hasRef)}${variableLine(stats)}${countLine(stats, filter)}${note ? `<p class="hint">${note}</p>` : ""}<div class="table-scroll"><table class="stats">
     <thead><tr>
       <th rowspan="2" class="camp">キャンプ</th>
       <th rowspan="2" title="このキャンプを倒した試行の数">件数</th>

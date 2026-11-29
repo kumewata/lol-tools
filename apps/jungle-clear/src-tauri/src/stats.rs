@@ -96,8 +96,13 @@ pub struct CampStats {
 pub struct Stats {
     /// Trials counted.
     pub trials: usize,
-    /// Of `trials`, how many were aborted.
+    /// Of `trials`, how many were aborted (or stopped at a kill before its
+    /// camp spawned).
     pub aborted: usize,
+    /// Trials under the champion and period filters that hold a kill before
+    /// its camp spawned (shop gold read as a kill by older builds). They
+    /// count only up to that kill.
+    pub early_kills: usize,
     pub rows: Vec<CampStats>,
     /// Row whose segment varies the most (largest `segment.sd`). The
     /// cumulative spread mostly grows camp by camp, so it would always name
@@ -144,15 +149,25 @@ pub fn route_stats(
     champions.dedup();
     let has_unknown_champion = finished.iter().any(|t| t.champion.is_none());
 
-    let mut counted: Vec<&Trial> = finished
+    let chosen: Vec<&Trial> = finished
         .into_iter()
-        .filter(|t| t.status == TrialStatus::Completed || filter.include_aborted)
         .filter(|t| champion_matches(&filter.champion, t.champion.as_deref()))
         .filter(|t| match filter.period {
             Period::Today => t.started_at_ms.is_some_and(|ms| ms >= today_start_ms),
             Period::All | Period::Last(_) => true,
         })
         .collect();
+    // A trial with a kill before its camp spawned counts only up to that kill:
+    // as an aborted trial when it reached a camp before it, else not at all.
+    let reached = |t: &Trial| t.spawned_kills(camps);
+    let completed = |t: &Trial| t.status == TrialStatus::Completed && reached(t) == t.kills.len();
+    let early_kills = chosen.iter().filter(|t| reached(t) < t.kills.len()).count();
+    let mut counted: Vec<&Trial> = chosen
+        .into_iter()
+        .filter(|t| completed(t) || (filter.include_aborted && reached(t) > 0))
+        .collect();
+    // "Last n" counts the trials kept so far: completed ones, plus the
+    // aborted ones when they are included.
     if let Period::Last(n) = filter.period {
         counted.drain(..counted.len().saturating_sub(n as usize));
     }
@@ -209,10 +224,8 @@ pub fn route_stats(
         .map(|(i, _)| i);
     Stats {
         trials: counted.len(),
-        aborted: counted
-            .iter()
-            .filter(|t| t.status == TrialStatus::Aborted)
-            .count(),
+        aborted: counted.iter().filter(|t| !completed(t)).count(),
+        early_kills,
         rows,
         most_variable,
         champions,
@@ -487,6 +500,63 @@ mod tests {
         let s = stats(&[other], &StatsFilter::default());
         assert_eq!(s.trials, 0);
         assert!(s.champions.is_empty());
+    }
+
+    #[test]
+    fn kills_before_the_camp_spawned_are_left_out() {
+        // Two bad aborted trials like the ones older builds recorded (blue
+        // "killed" 1.3 s and 11.7 s in), an ordinary aborted trial, and a
+        // completed one whose first kill was a refund.
+        let trials = [
+            trial(1, &[78.0, 99.0, 121.0], None),
+            trial(2, &[1.3], None),
+            trial(3, &[11.7, 80.0], None),
+            trial(4, &[79.0], None),
+            trial(5, &[4.3, 79.0, 100.0], None),
+        ];
+        let completed = stats(&trials, &StatsFilter::default());
+        assert_eq!((completed.trials, completed.early_kills), (1, 3));
+        assert_eq!(completed.rows[0].kill.map(|s| s.best), Some(78.0));
+
+        let all = stats(
+            &trials,
+            &StatsFilter {
+                include_aborted: true,
+                ..StatsFilter::default()
+            },
+        );
+        // Trial 4 counts; 2, 3 and 5 reached no real camp.
+        assert_eq!((all.trials, all.aborted), (2, 1));
+        let blue = all.rows[0].kill.unwrap();
+        assert_eq!((blue.count, blue.best, blue.mean), (2, 78.0, 78.5));
+        assert!(all.rows[0].segment.is_some_and(|s| s.best > 0.0));
+        assert_eq!(all.rows[1].kill.unwrap().count, 1);
+        assert_eq!(all.early_kills, 3);
+    }
+
+    #[test]
+    fn last_n_counts_the_trials_kept_by_the_aborted_switch() {
+        let trials = [
+            trial(1, &[78.0, 99.0, 121.0], None),
+            trial(2, &[80.0, 101.0, 124.0], None),
+            trial(3, &[79.0], None),
+        ];
+        let last = |include_aborted| {
+            stats(
+                &trials,
+                &StatsFilter {
+                    period: Period::Last(2),
+                    include_aborted,
+                    ..StatsFilter::default()
+                },
+            )
+        };
+        // Completed only: the latest two completed trials.
+        assert_eq!((last(false).trials, last(false).aborted), (2, 0));
+        // With aborted ones: the latest two of all, so trial 1 drops out.
+        let with = last(true);
+        assert_eq!((with.trials, with.aborted), (2, 1));
+        assert_eq!(with.rows[0].kill.map(|s| s.best), Some(79.0));
     }
 
     #[test]

@@ -55,6 +55,7 @@ type TrialView = {
   marks: Mark[];
   champion: string | null;
   rows: SplitRow[];
+  ignored_kills: number;
   loss: Loss | null;
   breakdown: Breakdown | null;
 };
@@ -103,6 +104,12 @@ function trialLabel(t: TrialView): string {
   ]
     .filter(Boolean)
     .join(" ・ ");
+}
+
+/** Says why a trial's table stops early: a kill recorded before its camp spawned. */
+function earlyKillNote(t: TrialView): string {
+  if (t.ignored_kills === 0) return "";
+  return `<span class="gap" title="キャンプが湧く前（0:55、グロンプは 1:07）の撃破は、ショップの返金などを撃破と誤検出したもの。その撃破から先は表と集計に入れない">湧く前の撃破 ${t.ignored_kills} 件を除外</span>`;
 }
 
 let renderedRouteId: string | null = null;
@@ -208,7 +215,7 @@ function render(s: Snapshot) {
     ? s.history
         .map(
           (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
-            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows)].filter(Boolean).join(" ・ ")}${
+            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
               t.status === "in_progress"
                 ? ""
                 : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
@@ -229,7 +236,7 @@ function render(s: Snapshot) {
     void refreshRecorded();
   }
 
-  const completed = s.history.filter((t) => t.status === "completed");
+  const completed = s.history.filter((t) => t.status === "completed" && t.ignored_kills === 0);
   const fromTrial = $<HTMLSelectElement>("reference-trial");
   setOptions(
     fromTrial,

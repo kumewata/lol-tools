@@ -160,9 +160,14 @@ pub fn split_rows(camps: &[Camp], own: Times, reference: Option<Times>) -> Vec<S
 /// The split table of a trial against `reference`, on the in-game clock.
 /// Attack-start marks set on the recording take the place of hits, and
 /// leave-start marks give the overlap. References have no leave starts.
+/// Kills before their camp spawned (see `Trial::spawned_kills`) and every
+/// kill after them are left out, as if the trial had stopped there.
 pub fn trial_rows(camps: &[Camp], trial: &Trial, reference: Option<&Reference>) -> Vec<SplitRow> {
     let rel = |t: f64| t - trial.started_at;
-    let kills: Vec<f64> = trial.kills.iter().map(|&k| rel(k)).collect();
+    let kills: Vec<f64> = trial.kills[..trial.spawned_kills(camps)]
+        .iter()
+        .map(|&k| rel(k))
+        .collect();
     let rel_all = |ts: Vec<Option<f64>>| ts.into_iter().map(|t| t.map(rel)).collect::<Vec<_>>();
     let starts = trial.sourced_fight_starts();
     let hits: Vec<_> = starts.iter().map(|s| s.map(|(t, _)| rel(t))).collect();
@@ -179,7 +184,10 @@ pub fn trial_rows(camps: &[Camp], trial: &Trial, reference: Option<&Reference>) 
     });
     let mut rows = split_rows(camps, own, ref_times);
     for (i, row) in rows.iter_mut().enumerate() {
-        row.start_source = starts.get(i).copied().flatten().map(|(_, src)| src);
+        row.start_source = row
+            .hit
+            .and(starts.get(i).copied().flatten())
+            .map(|(_, src)| src);
         row.ref_start_source = row
             .ref_hit
             .and(reference)
@@ -560,6 +568,29 @@ mod tests {
         assert!(close(rows[1].actual_travel, 1.5));
         assert!(close(rows[0].ref_hit, 79.0));
         assert_eq!(rows[1].ref_hit, None);
+    }
+
+    #[test]
+    fn kills_before_their_camp_spawned_are_left_out_of_the_table() {
+        use crate::model::TrialStatus;
+        let trial = Trial {
+            id: 1,
+            route_id: "blue-6".into(),
+            started_at: 1000.0,
+            started_at_ms: None,
+            kills: vec![1001.3, 1080.0],
+            hits: vec![None, Some(1056.0)],
+            status: TrialStatus::Aborted,
+            marks: Vec::new(),
+            recording: None,
+            champion: None,
+        };
+        let rows = trial_rows(&[Blue, Gromp], &trial, None);
+        assert!(
+            rows.iter()
+                .all(|r| r.kill.is_none() && r.hit.is_none() && r.start_source.is_none())
+        );
+        assert!(rows.iter().all(|r| r.segment.is_none()));
     }
 
     #[test]
