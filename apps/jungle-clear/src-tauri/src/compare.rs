@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::model::{Camp, Reference, Trial};
+use crate::model::{Camp, Reference, StartSource, Trial};
 
 /// One line of the split table.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -13,6 +13,8 @@ pub struct SplitRow {
     /// In-game time the champion started taking damage at this camp, the
     /// stand-in for the first attack.
     pub hit: Option<f64>,
+    /// Where `hit` came from: an attack-start mark or the detected hit.
+    pub start_source: Option<StartSource>,
     /// `hit` minus the previous kill (or the first spawn), 0 when the camp was
     /// already hitting back before the previous kill.
     pub travel: Option<f64>,
@@ -30,6 +32,10 @@ pub struct SplitRow {
     /// previous kill.
     pub actual_travel: Option<f64>,
     pub ref_kill: Option<f64>,
+    /// In-game time the reference's fight at this camp began.
+    pub ref_hit: Option<f64>,
+    /// Where `ref_hit` came from, `None` when unknown (older references).
+    pub ref_start_source: Option<StartSource>,
     pub ref_segment: Option<f64>,
     pub ref_travel: Option<f64>,
     pub ref_fight: Option<f64>,
@@ -123,23 +129,27 @@ pub fn split_rows(camps: &[Camp], own: Times, reference: Option<Times>) -> Vec<S
             let fight = o.and_then(|o| o.fight);
             let ref_travel = r.and_then(|r| r.travel);
             let ref_fight = r.and_then(|r| r.fight);
+            let ref_hit = r.and_then(|r| r.hit);
             SplitRow {
                 camp,
                 kill,
                 segment,
                 hit,
+                start_source: None,
                 travel,
                 fight,
                 leave: o.and_then(|o| o.leave),
                 overlap: o.and_then(|o| o.overlap),
                 actual_travel: o.and_then(|o| o.actual_travel),
                 ref_kill,
+                ref_hit,
+                ref_start_source: None,
                 ref_segment,
                 ref_travel,
                 ref_fight,
                 segment_delta: diff(segment, ref_segment),
                 total_delta: diff(kill, ref_kill),
-                hit_delta: diff(hit, r.and_then(|r| r.hit)),
+                hit_delta: diff(hit, ref_hit),
                 travel_delta: diff(travel, ref_travel),
                 fight_delta: diff(fight, ref_fight),
             }
@@ -154,19 +164,28 @@ pub fn trial_rows(camps: &[Camp], trial: &Trial, reference: Option<&Reference>) 
     let rel = |t: f64| t - trial.started_at;
     let kills: Vec<f64> = trial.kills.iter().map(|&k| rel(k)).collect();
     let rel_all = |ts: Vec<Option<f64>>| ts.into_iter().map(|t| t.map(rel)).collect::<Vec<_>>();
-    let hits = rel_all(trial.fight_starts());
+    let starts = trial.sourced_fight_starts();
+    let hits: Vec<_> = starts.iter().map(|s| s.map(|(t, _)| rel(t))).collect();
     let leaves = rel_all(trial.leave_starts());
     let own = Times {
         kills: &kills,
         hits: &hits,
         leaves: &leaves,
     };
-    let reference = reference.map(|r| Times {
+    let ref_times = reference.map(|r| Times {
         kills: &r.kills,
         hits: &r.fight_starts,
         leaves: &[],
     });
-    split_rows(camps, own, reference)
+    let mut rows = split_rows(camps, own, ref_times);
+    for (i, row) in rows.iter_mut().enumerate() {
+        row.start_source = starts.get(i).copied().flatten().map(|(_, src)| src);
+        row.ref_start_source = row
+            .ref_hit
+            .and(reference)
+            .and_then(|r| r.fight_start_sources.get(i).copied().flatten());
+    }
+    rows
 }
 
 /// Deltas this small are noise: without an attack-start mark the fight start
@@ -218,9 +237,46 @@ pub fn biggest_loss(rows: &[SplitRow]) -> Option<Loss> {
     })
 }
 
+/// The overall delta split into travel and fight: the sum of each part's
+/// delta over the segments that can be split. `unsplit` is the sum of the
+/// segments that cannot (no fight start on one side), so
+/// `travel + fight + unsplit = total`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Breakdown {
+    /// The latest cumulative delta: the sum of the segment deltas so far.
+    pub total: f64,
+    pub travel: f64,
+    pub fight: f64,
+    pub unsplit: f64,
+}
+
+/// `None` without any segment to compare.
+pub fn breakdown(rows: &[SplitRow]) -> Option<Breakdown> {
+    let mut sum = None::<Breakdown>;
+    for r in rows {
+        let Some(d) = r.segment_delta else { continue };
+        let b = sum.get_or_insert(Breakdown {
+            total: 0.0,
+            travel: 0.0,
+            fight: 0.0,
+            unsplit: 0.0,
+        });
+        b.total += d;
+        match (r.travel_delta, r.fight_delta) {
+            (Some(t), Some(f)) => {
+                b.travel += t;
+                b.fight += f;
+            }
+            _ => b.unsplit += d,
+        }
+    }
+    sum
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::MarkKind;
     use Camp::*;
 
     fn close(a: Option<f64>, b: f64) -> bool {
@@ -450,6 +506,58 @@ mod tests {
     }
 
     #[test]
+    fn next_camp_marked_before_the_previous_kill() {
+        use crate::model::TrialStatus;
+        let mut trial = Trial {
+            id: 1,
+            route_id: "red-6".into(),
+            started_at: 1000.0,
+            started_at_ms: None,
+            kills: vec![1100.0, 1120.0],
+            hits: vec![Some(1081.0), Some(1100.5)],
+            status: TrialStatus::Completed,
+            marks: Vec::new(),
+            recording: None,
+        };
+        // Raptors attacked at 80, left at 95, red attacked at 96.5 (Shift+A
+        // and a second A both put it on red), raptors died at 100.
+        trial
+            .set_mark(MarkKind::AttackStart, 1080.0, false, 2)
+            .unwrap();
+        trial
+            .set_mark(MarkKind::LeaveStart, 1095.0, false, 2)
+            .unwrap();
+        let mut by_shift = trial.clone();
+        by_shift
+            .set_mark(MarkKind::AttackStart, 1096.5, true, 2)
+            .unwrap();
+        trial
+            .set_mark(MarkKind::AttackStart, 1096.5, false, 2)
+            .unwrap();
+        assert_eq!(by_shift.fight_starts(), trial.fight_starts());
+        let reference = Reference {
+            id: "r".into(),
+            route_id: "red-6".into(),
+            name: "n".into(),
+            kills: vec![99.0, 118.0],
+            fight_starts: vec![Some(79.0), None],
+            fight_start_sources: vec![Some(StartSource::Manual), None],
+        };
+        let rows = trial_rows(&[Raptors, Red], &trial, Some(&reference));
+        assert!(close(rows[0].fight, 20.0));
+        assert!(close(rows[0].overlap, 5.0));
+        assert!(close(rows[1].hit, 96.5));
+        assert_eq!(rows[1].start_source, Some(StartSource::Mark));
+        assert_eq!(rows[0].ref_start_source, Some(StartSource::Manual));
+        assert_eq!(rows[1].ref_start_source, None);
+        assert!(close(rows[1].travel, 0.0));
+        assert!(close(rows[1].fight, 20.0));
+        assert!(close(rows[1].actual_travel, 1.5));
+        assert!(close(rows[0].ref_hit, 79.0));
+        assert_eq!(rows[1].ref_hit, None);
+    }
+
+    #[test]
     fn reference_has_no_overlap() {
         let own = Times {
             kills: &[78.0],
@@ -495,5 +603,28 @@ mod tests {
             biggest_loss(&split_rows(&[Blue], kills(&[60.0]), None)),
             None
         );
+    }
+
+    #[test]
+    fn breakdown_sums_travel_and_fight_and_keeps_what_cannot_be_split() {
+        let rows = [
+            row(0.8, Some(0.6), Some(0.2)),
+            row(2.3, Some(-0.1), Some(2.4)),
+            row(1.0, None, None),
+        ];
+        let b = breakdown(&rows).unwrap();
+        assert!(close(Some(b.total), 4.1));
+        assert!(close(Some(b.travel), 0.5));
+        assert!(close(Some(b.fight), 2.6));
+        assert!(close(Some(b.unsplit), 1.0));
+        // The total is the last cumulative delta.
+        let rows = split_rows(
+            &[Blue, Gromp],
+            kills(&[67.0, 76.0]),
+            Some(kills(&[65.6, 74.3])),
+        );
+        assert!(close(breakdown(&rows).map(|b| b.total), 1.7));
+        assert!(close(rows[1].total_delta, 1.7));
+        assert_eq!(breakdown(&split_rows(&[Blue], kills(&[60.0]), None)), None);
     }
 }

@@ -4,7 +4,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Reference, Route, Trial, TrialStatus, builtin_routes, parse_reference_times};
+use crate::model::{
+    Reference, Route, Trial, TrialStatus, builtin_routes, manual_sources, parse_reference_times,
+};
 use crate::tracker::DetectConfig;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -116,6 +118,21 @@ impl Store {
         }
         let (kills, fight_starts) = parse_reference_times(times, starts)?;
         let reference = &mut self.references[index];
+        // A fight start left as it was keeps its source; a changed one was typed in.
+        let typed = manual_sources(&fight_starts);
+        reference.fight_start_sources = (0..fight_starts.len())
+            .map(|i| {
+                let old = reference.fight_starts.get(i).copied().flatten();
+                let same = old
+                    .zip(fight_starts[i])
+                    .is_some_and(|(a, b)| (a - b).abs() < 0.05);
+                if same {
+                    reference.fight_start_sources.get(i).copied().flatten()
+                } else {
+                    typed[i]
+                }
+            })
+            .collect();
         reference.name = name;
         reference.kills = kills;
         reference.fight_starts = fight_starts;
@@ -141,7 +158,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Mark, MarkKind};
+    use crate::model::{Mark, MarkKind, StartSource};
 
     fn trial(id: u64, status: TrialStatus) -> Trial {
         Trial {
@@ -155,6 +172,7 @@ mod tests {
             marks: vec![Mark {
                 kind: MarkKind::AttackStart,
                 game_time: 89.0,
+                camp: Some(0),
             }],
             recording: Some("rec".into()),
         }
@@ -250,6 +268,7 @@ mod tests {
                 name: "お手本".into(),
                 kills: vec![80.0, 95.0, 110.0, 130.0, 150.0, 165.0],
                 fight_starts: vec![None; 6],
+                fight_start_sources: vec![],
             }],
             ..Store::default()
         }
@@ -257,6 +276,29 @@ mod tests {
 
     fn texts(values: &[&str]) -> Vec<String> {
         values.iter().map(|v| v.to_string()).collect()
+    }
+
+    #[test]
+    fn update_reference_keeps_the_source_of_an_unchanged_fight_start() {
+        let mut store = store_with_reference();
+        store.references[0].fight_starts = vec![Some(70.0), Some(85.0), None, None, None, None];
+        store.references[0].fight_start_sources = vec![
+            Some(StartSource::Mark),
+            Some(StartSource::Hit),
+            None,
+            None,
+            None,
+            None,
+        ];
+        let times = texts(&["1:20", "1:35", "1:50", "2:10", "2:30", "2:45"]);
+        let starts = texts(&["1:10.0", "1:26", "", "", "", ""]);
+        store
+            .update_reference("ref-1", "n".into(), &times, &starts)
+            .unwrap();
+        let sources = &store.references[0].fight_start_sources;
+        assert_eq!(sources[0], Some(StartSource::Mark));
+        assert_eq!(sources[1], Some(StartSource::Manual));
+        assert_eq!(sources[2], None);
     }
 
     #[test]
@@ -274,6 +316,8 @@ mod tests {
         assert_eq!(r.kills, [81.0, 96.0, 111.0, 131.0, 151.0, 166.5]);
         assert_eq!(r.fight_starts[0], Some(70.0));
         assert!(r.fight_starts[1..].iter().all(Option::is_none));
+        assert_eq!(r.fight_start_sources[0], Some(StartSource::Manual));
+        assert!(r.fight_start_sources[1..].iter().all(Option::is_none));
     }
 
     #[test]

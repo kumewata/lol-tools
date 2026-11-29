@@ -46,6 +46,30 @@ pub struct Reference {
     /// where it is unknown. References saved before this field have it empty.
     #[serde(default)]
     pub fight_starts: Vec<Option<f64>>,
+    /// `fight_start_sources[i]` is where `fight_starts[i]` came from. References
+    /// saved before this field have it empty: the source is unknown.
+    #[serde(default)]
+    pub fight_start_sources: Vec<Option<StartSource>>,
+}
+
+/// Where a fight start came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartSource {
+    /// An attack-start mark set on the recording.
+    Mark,
+    /// The first hit taken, about 0.7 s after the first attack.
+    Hit,
+    /// Typed in with the reference times.
+    Manual,
+}
+
+/// The sources of typed-in fight starts.
+pub fn manual_sources(starts: &[Option<f64>]) -> Vec<Option<StartSource>> {
+    starts
+        .iter()
+        .map(|s| s.map(|_| StartSource::Manual))
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,11 +118,15 @@ pub enum MarkKind {
     LeaveStart,
 }
 
-/// `game_time` is raw `gameTime`, like `Trial::kills`.
+/// `game_time` is raw `gameTime`, like `Trial::kills`. `camp` is the index of
+/// the route camp the mark belongs to. Marks saved before this field have
+/// `None` and belong to the camp whose segment holds `game_time`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Mark {
     pub kind: MarkKind,
     pub game_time: f64,
+    #[serde(default)]
+    pub camp: Option<usize>,
 }
 
 impl Trial {
@@ -108,32 +136,73 @@ impl Trial {
         self.kills.partition_point(|&k| k < t)
     }
 
-    /// Sets a mark, replacing the same kind in the same segment.
-    pub fn set_mark(&mut self, mark: Mark) {
-        let seg = self.segment_of(mark.game_time);
+    /// The camp `mark` belongs to.
+    fn camp_of(&self, mark: &Mark) -> usize {
+        mark.camp.unwrap_or_else(|| self.segment_of(mark.game_time))
+    }
+
+    /// Sets a mark of `kind` at `game_time` on a route of `camps` camps,
+    /// replacing the same kind on the same camp, and returns the camp's index.
+    /// The mark goes to the camp whose segment holds `game_time`, or to the
+    /// next camp when `next` is set. An attack start also goes to the next
+    /// camp when this camp already has an earlier one: the next camp was
+    /// started before this one died.
+    pub fn set_mark(
+        &mut self,
+        kind: MarkKind,
+        game_time: f64,
+        next: bool,
+        camps: usize,
+    ) -> Result<usize, String> {
+        let seg = self.segment_of(game_time);
+        let started_before =
+            kind == MarkKind::AttackStart && self.mark(kind, seg).is_some_and(|t| t < game_time);
+        let camp = if next || (started_before && seg + 1 < camps) {
+            seg + 1
+        } else {
+            seg
+        };
+        if camp >= camps {
+            return Err("最後のキャンプの次はありません".into());
+        }
         let marks = std::mem::take(&mut self.marks);
         self.marks = marks
             .into_iter()
-            .filter(|m| m.kind != mark.kind || self.segment_of(m.game_time) != seg)
+            .filter(|m| m.kind != kind || self.camp_of(m) != camp)
             .collect();
-        self.marks.push(mark);
+        self.marks.push(Mark {
+            kind,
+            game_time,
+            camp: Some(camp),
+        });
+        Ok(camp)
     }
 
-    /// The mark of `kind` in segment `i` (the one ending at `kills[i]`).
+    /// The mark of `kind` on camp `i` (the one killed at `kills[i]`).
     pub fn mark(&self, kind: MarkKind, i: usize) -> Option<f64> {
         self.marks
             .iter()
-            .find(|m| m.kind == kind && self.segment_of(m.game_time) == i)
+            .find(|m| m.kind == kind && self.camp_of(m) == i)
             .map(|m| m.game_time)
     }
 
     /// When the fight at each killed camp began: the attack-start mark if one
     /// was set, else the detected hit. Raw `gameTime`, one per kill.
     pub fn fight_starts(&self) -> Vec<Option<f64>> {
+        self.sourced_fight_starts()
+            .into_iter()
+            .map(|s| s.map(|(t, _)| t))
+            .collect()
+    }
+
+    /// `fight_starts` with where each came from.
+    pub fn sourced_fight_starts(&self) -> Vec<Option<(f64, StartSource)>> {
         (0..self.kills.len())
             .map(|i| {
+                let hit = self.hits.get(i).copied().flatten();
                 self.mark(MarkKind::AttackStart, i)
-                    .or(self.hits.get(i).copied().flatten())
+                    .map(|t| (t, StartSource::Mark))
+                    .or(hit.map(|t| (t, StartSource::Hit)))
             })
             .collect()
     }
@@ -153,16 +222,17 @@ impl Trial {
             return None;
         }
         let since_start = |t: f64| t - self.started_at;
+        let starts = self.sourced_fight_starts();
         Some(Reference {
             id,
             route_id: self.route_id.clone(),
             name,
             kills: self.kills.iter().copied().map(since_start).collect(),
-            fight_starts: self
-                .fight_starts()
-                .into_iter()
-                .map(|t| t.map(since_start))
+            fight_starts: starts
+                .iter()
+                .map(|s| s.map(|(t, _)| since_start(t)))
                 .collect(),
+            fight_start_sources: starts.iter().map(|s| s.map(|(_, src)| src)).collect(),
         })
     }
 }
@@ -264,21 +334,102 @@ mod tests {
             marks: Vec::new(),
             recording: None,
         };
-        let mark = |kind, game_time| Mark { kind, game_time };
-        trial.set_mark(mark(MarkKind::AttackStart, 55.0));
-        trial.set_mark(mark(MarkKind::AttackStart, 55.5));
-        trial.set_mark(mark(MarkKind::LeaveStart, 81.0));
-        trial.set_mark(mark(MarkKind::AttackStart, 100.5));
+        let mut set = |kind, t| trial.set_mark(kind, t, false, 2);
+        assert_eq!(set(MarkKind::AttackStart, 55.5), Ok(0));
+        assert_eq!(set(MarkKind::AttackStart, 55.0), Ok(0));
+        assert_eq!(set(MarkKind::LeaveStart, 81.0), Ok(1));
+        assert_eq!(set(MarkKind::AttackStart, 99.0), Ok(1));
+        assert_eq!(set(MarkKind::AttackStart, 98.5), Ok(1));
         assert_eq!(
             trial.marks,
             [
-                mark(MarkKind::AttackStart, 55.5),
-                mark(MarkKind::LeaveStart, 81.0),
-                mark(MarkKind::AttackStart, 100.5),
+                Mark {
+                    kind: MarkKind::AttackStart,
+                    game_time: 55.0,
+                    camp: Some(0),
+                },
+                Mark {
+                    kind: MarkKind::LeaveStart,
+                    game_time: 81.0,
+                    camp: Some(1),
+                },
+                Mark {
+                    kind: MarkKind::AttackStart,
+                    game_time: 98.5,
+                    camp: Some(1),
+                },
             ]
         );
         assert_eq!(trial.mark(MarkKind::LeaveStart, 1), Some(81.0));
-        assert_eq!(trial.fight_starts(), [Some(55.5), Some(82.0)]);
+        assert_eq!(trial.fight_starts(), [Some(55.0), Some(98.5)]);
+    }
+
+    fn three_camps() -> Trial {
+        Trial {
+            id: 1,
+            route_id: "red-6".into(),
+            started_at: 0.0,
+            started_at_ms: None,
+            kills: vec![80.0, 100.0, 120.0],
+            hits: vec![None; 3],
+            status: TrialStatus::Completed,
+            marks: Vec::new(),
+            recording: None,
+        }
+    }
+
+    #[test]
+    fn next_camp_attack_start_before_the_previous_kill() {
+        let mut trial = three_camps();
+        // Shift+A: the next camp, even with nothing on this one.
+        assert_eq!(trial.set_mark(MarkKind::AttackStart, 77.0, true, 3), Ok(1));
+        assert_eq!(trial.fight_starts(), [None, Some(77.0), None]);
+        // There is no camp after the last.
+        assert!(
+            trial
+                .set_mark(MarkKind::AttackStart, 110.0, true, 3)
+                .is_err()
+        );
+        assert!(
+            trial
+                .set_mark(MarkKind::LeaveStart, 130.0, false, 3)
+                .is_err()
+        );
+        assert_eq!(trial.marks.len(), 1);
+    }
+
+    #[test]
+    fn second_attack_start_in_a_segment_goes_to_the_next_camp() {
+        let mut trial = three_camps();
+        assert_eq!(trial.set_mark(MarkKind::AttackStart, 56.0, false, 3), Ok(0));
+        assert_eq!(trial.set_mark(MarkKind::AttackStart, 76.5, false, 3), Ok(1));
+        // A third in the same segment re-marks the next camp.
+        assert_eq!(trial.set_mark(MarkKind::AttackStart, 77.0, false, 3), Ok(1));
+        // In the last camp's segment there is no next camp: it replaces.
+        assert_eq!(
+            trial.set_mark(MarkKind::AttackStart, 101.0, false, 3),
+            Ok(2)
+        );
+        assert_eq!(
+            trial.set_mark(MarkKind::AttackStart, 103.0, false, 3),
+            Ok(2)
+        );
+        assert_eq!(trial.fight_starts(), [Some(56.0), Some(77.0), Some(103.0)]);
+        // Leave starts are never moved on.
+        assert_eq!(trial.set_mark(MarkKind::LeaveStart, 78.0, false, 3), Ok(0));
+        assert_eq!(trial.set_mark(MarkKind::LeaveStart, 79.0, false, 3), Ok(0));
+    }
+
+    #[test]
+    fn marks_saved_without_a_camp_belong_to_their_segment() {
+        let mut trial = three_camps();
+        trial.marks = serde_json::from_str(
+            r#"[{"kind":"attack_start","game_time":56.0},{"kind":"attack_start","game_time":85.0}]"#,
+        )
+        .unwrap();
+        assert_eq!(trial.fight_starts(), [Some(56.0), Some(85.0), None]);
+        assert_eq!(trial.set_mark(MarkKind::AttackStart, 84.0, false, 3), Ok(1));
+        assert_eq!(trial.fight_starts(), [Some(56.0), Some(84.0), None]);
     }
 
     #[test]
@@ -294,6 +445,7 @@ mod tests {
             marks: vec![Mark {
                 kind: MarkKind::AttackStart,
                 game_time: 1055.0,
+                camp: None,
             }],
             recording: None,
         };
@@ -303,6 +455,17 @@ mod tests {
         assert_eq!(reference.route_id, "blue-6");
         assert_eq!(reference.kills, [80.0, 100.0]);
         assert_eq!(reference.fight_starts, [Some(55.0), None]);
+        assert_eq!(
+            reference.fight_start_sources,
+            [Some(StartSource::Mark), None]
+        );
+        trial.marks.clear();
+        let reference = trial.to_reference("r".into(), "n".into()).unwrap();
+        assert_eq!(reference.fight_starts, [Some(56.0), None]);
+        assert_eq!(
+            reference.fight_start_sources,
+            [Some(StartSource::Hit), None]
+        );
     }
 
     #[test]
@@ -313,6 +476,7 @@ mod tests {
         .unwrap();
         assert_eq!(reference.kills, [80.0, 95.5]);
         assert!(reference.fight_starts.is_empty());
+        assert!(reference.fight_start_sources.is_empty());
     }
 
     #[test]

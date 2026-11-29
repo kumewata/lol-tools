@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import {
+  type Breakdown,
   type Camp,
   type Loss,
   type SplitRow,
@@ -12,6 +13,7 @@ import {
   dateTime,
   deltaSummary,
   escapeHtml,
+  installDetailToggle,
   splitTable,
 } from "./splits";
 
@@ -36,6 +38,7 @@ type TrialView = {
   marks: Mark[];
   rows: SplitRow[];
   loss: Loss | null;
+  breakdown: Breakdown | null;
 };
 type Snapshot = {
   connected: boolean;
@@ -133,12 +136,15 @@ function render(s: Snapshot) {
         kill: null,
         segment: null,
         hit: null,
+        start_source: null,
         travel: null,
         fight: null,
         leave: null,
         overlap: null,
         actual_travel: null,
         ref_kill: null,
+        ref_hit: null,
+        ref_start_source: null,
         ref_segment: null,
         ref_travel: null,
         ref_fight: null,
@@ -148,7 +154,7 @@ function render(s: Snapshot) {
         travel_delta: null,
         fight_delta: null,
       })),
-    { loss: current?.loss },
+    { loss: current?.loss, breakdown: current?.breakdown },
   );
 
   $("history").innerHTML = s.history.length
@@ -160,7 +166,7 @@ function render(s: Snapshot) {
                 ? ""
                 : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
             }</summary>
-            ${splitTable(t.rows, { loss: t.loss })}
+            ${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown })}
           </details>`,
         )
         .join("")
@@ -215,6 +221,7 @@ function renderDraft() {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+  installDetailToggle();
   $("camp-buttons").innerHTML = (Object.keys(CAMP_LABELS) as Camp[])
     .map((camp) => `<button type="button" data-camp="${camp}">${CAMP_LABELS[camp]}</button>`)
     .join("");
