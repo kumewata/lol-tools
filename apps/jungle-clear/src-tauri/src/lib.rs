@@ -320,6 +320,7 @@ async fn poll(handle: AppHandle) {
                     app.connected = true;
                     app.game_time = Some(sample.game_time);
                     let closed = app.tracker.feed(sample);
+                    app.tracker.stamp_start(now_ms());
                     app.record(closed);
                 }
                 Err(_) => {

@@ -237,6 +237,10 @@ button:disabled {
   border-radius: 6px;
 }
 
+#review video[hidden] {
+  display: none;
+}
+
 #review-span .track {
   position: relative;
   height: 6px;
@@ -288,4 +292,9 @@ button.link {
   margin-left: 8px;
   padding: 0 6px;
   font-size: 0.85rem;
+}
+
+#review-nearby {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.25rem;
 }

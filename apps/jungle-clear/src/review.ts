@@ -7,6 +7,8 @@ import {
   type Status,
   STATUS_LABELS,
   clock as fullClock,
+  dateTime,
+  hourMinute,
   deltaSummary,
   escapeHtml,
   splitTable,
@@ -21,6 +23,7 @@ type TrialSummary = {
   kills: number;
   camps: number;
   last_kill: number | null;
+  started_at_ms: number | null;
 };
 // The trial history's split row plus what the recording adds.
 type ReviewRow = SplitRow & {
@@ -31,6 +34,9 @@ type ReviewRow = SplitRow & {
 };
 // Video seconds. `end` is null when the trial's end is not in the recording.
 type TrialSpan = { seek: number; start: number; end: number | null };
+// Wall-clock ms. An estimated start lies between `from_ms` and `to_ms`.
+type TrialTime = { from_ms: number; to_ms: number | null; estimated: boolean; length_s: number | null };
+type RecordingTimes = { id: string; started_at_ms: number; ended_at_ms: number };
 type ReviewView = {
   trial_id: number;
   recording: { id: string; video_path: string; started_at_ms: number } | null;
@@ -38,6 +44,8 @@ type ReviewView = {
   span: TrialSpan | null;
   reference_name: string | null;
   recordings_dir: string | null;
+  trial_time: TrialTime | null;
+  nearby: { before: RecordingTimes | null; after: RecordingTimes | null } | null;
 };
 
 const KEYS: Record<string, MarkKind> = { a: "attack_start", d: "leave_start" };
@@ -71,6 +79,47 @@ function rowAttrs(r: ReviewRow): string {
     : `class="seekable" data-seek="${r.seek}" title="被弾開始（印があれば殴り始め）の少し前か、撃破の 5 秒前から再生"`;
 }
 
+function recordingRange(r: RecordingTimes | null): string {
+  return r ? `${dateTime(r.started_at_ms)}〜${hourMinute(r.ended_at_ms)}（${r.id.slice(0, 8)}）` : "なし";
+}
+
+// Explains a missing recording: when the trial was and which recordings are around it.
+function nearbyText(v: ReviewView): string[] {
+  const t = v.trial_time;
+  if (!t || !v.nearby) return [];
+  const length = t.length_s === null ? "" : `（最終撃破まで ${clock(t.length_s)}）`;
+  const when = t.estimated
+    ? `日時不明（開始時刻を保存する前の試行）。${dateTime(t.from_ms)} より後${
+        t.to_ms === null ? "" : `、${dateTime(t.to_ms)} より前`
+      }に始まったはず（起動時刻と前後の試行から推定）${length}`
+    : `${dateTime(t.from_ms)} ごろ開始${length}`;
+  const { before, after } = v.nearby;
+  // The latest the trial can have started. An estimate's `to_ms` is a later
+  // trial's start, so this trial had ended by then. Null when nothing bounds it.
+  const latestStart = t.estimated
+    ? t.to_ms === null
+      ? null
+      : t.to_ms - (t.length_s ?? 0) * 1000
+    : t.from_ms;
+  const gapFrom = before ? dateTime(before.ended_at_ms) : "それより前";
+  const gapTo = after ? dateTime(after.started_at_ms) : "いま";
+  let verdict: string;
+  if (before && before.ended_at_ms > t.from_ms) {
+    verdict = "直前の録画はこの時刻にも続いているが、試行の撃破と録画のゴールドが合わなかった。";
+  } else if (latestStart !== null && (!after || after.started_at_ms > latestStart)) {
+    // A recording is matched by showing the trial's start, and none does.
+    verdict = `${gapFrom}〜${gapTo} は LoL Guide の録画がなく、この試行はその間に始まっている。この時間の録画はない。`;
+  } else {
+    verdict = `${gapFrom}〜${gapTo} は LoL Guide の録画がない。この試行がその間なら録画はない。`;
+  }
+  return [
+    `この試行: ${when}`,
+    `直前の録画: ${recordingRange(before)}`,
+    `直後の録画: ${recordingRange(after)}`,
+    verdict,
+  ];
+}
+
 let view: ReviewView | null = null;
 let loadedVideo: string | null = null;
 // Where to seek once the newly loaded video can seek.
@@ -97,6 +146,9 @@ function render(v: ReviewView) {
     video.load();
     $("review-info").textContent = `この試行の録画が見つからない（探した場所: ${v.recordings_dir ?? "ビデオフォルダが分からない"}）`;
   }
+  const nearby = v.recording ? [] : nearbyText(v);
+  $("review-nearby").innerHTML = nearby.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+  $("review-nearby").hidden = !nearby.length;
   video.hidden = !v.recording;
   renderSpan();
   const summary = [
@@ -166,6 +218,7 @@ async function loadTrials() {
       trials
         .map((t) => {
           const label = [
+            dateTime(t.started_at_ms),
             t.route_name,
             STATUS_LABELS[t.status],
             `${t.kills}/${t.camps}`,
