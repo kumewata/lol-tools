@@ -116,6 +116,21 @@ th {
   color: var(--muted);
 }
 
+/* The cumulative delta is the main number; the per-segment columns support it. */
+td.primary {
+  font-size: 1.25rem;
+}
+
+th.primary {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+td.sub {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .actions,
 .camps,
 .fields {
