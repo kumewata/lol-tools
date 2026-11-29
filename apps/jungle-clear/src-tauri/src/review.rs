@@ -19,6 +19,9 @@ pub const LEAD_BEFORE_FIGHT: f64 = 1.0;
 /// Seconds of video before the previous kill that jumping to a travel loss
 /// seeks to, to see the champion leave.
 pub const LEAD_BEFORE_TRAVEL: f64 = 2.0;
+/// Seconds of video before the leave-start mark that its time in the table
+/// seeks to, to see the last attacks on the camp.
+pub const LEAD_BEFORE_LEAVE: f64 = 2.0;
 /// Seconds of video before the trial starts that choosing the trial seeks to.
 pub const LEAD_BEFORE_START: f64 = 1.0;
 const LIST_LEN: usize = 50;
@@ -36,7 +39,12 @@ pub struct ReviewRow {
     /// the previous kill (the first camp's spawn for the first camp).
     pub travel_seek: Option<f64>,
     /// Video seconds to watch the fight from: a little before it starts.
+    /// The own fight start in the table seeks here too.
     pub fight_seek: Option<f64>,
+    /// Video seconds the own kill in the table seeks to: a few seconds before it.
+    pub kill_seek: Option<f64>,
+    /// Video seconds the own leave start in the table seeks to: a little before it.
+    pub leave_seek: Option<f64>,
     /// Detected start of taking damage (`split.hit` is the attack-start mark
     /// when there is one).
     pub detected_hit: Option<f64>,
@@ -78,6 +86,12 @@ pub fn review_rows(
                 seek: video(from),
                 travel_seek: video(previous_kill.map(|k| k - LEAD_BEFORE_TRAVEL)),
                 fight_seek: video(start.map(|s| s - LEAD_BEFORE_FIGHT)),
+                kill_seek: video(kill.map(|k| k - LEAD_BEFORE_KILL)),
+                leave_seek: video(
+                    trial
+                        .mark(MarkKind::LeaveStart, i)
+                        .map(|l| l - LEAD_BEFORE_LEAVE),
+                ),
                 detected_hit: trial.hits.get(i).copied().flatten().map(rel),
                 kill_video: video(kill),
                 attack_start_video: video(trial.mark(MarkKind::AttackStart, i)),
@@ -332,6 +346,45 @@ pub fn review_trials(app: Apps) -> Result<Vec<TrialSummary>, String> {
         .collect())
 }
 
+/// The recording of a trial: the linked one, or one found for it. A linked
+/// recording that is gone is looked for again. Trial ids start at the app's
+/// launch time in ms (see `App::new`), which bounds the time.
+fn recording_of<'a>(trial: &Trial, recordings: &'a [Recording]) -> Option<&'a Recording> {
+    trial
+        .recording
+        .as_ref()
+        .and_then(|id| recordings.iter().find(|r| &r.id == id))
+        .or_else(|| {
+            recording::find_for_trial(recordings, Some(trial.id), trial.started_at, &trial.kills)
+        })
+}
+
+/// Ids of the finished trials that have a recording, so the split tables
+/// outside the review link their own times only where a recording can play
+/// them. Nothing is linked or saved here; opening the trial does that.
+#[tauri::command]
+pub fn review_recorded(
+    handle: AppHandle,
+    app: Apps,
+    state: Reviewing,
+    rescan: bool,
+) -> Result<Vec<u64>, String> {
+    let mut state = state.lock().map_err(|e| e.to_string())?;
+    if rescan {
+        state.recordings = None;
+    }
+    let recordings = state.recordings(&handle);
+    let app = app.lock().map_err(|e| e.to_string())?;
+    Ok(app
+        .store
+        .trials
+        .iter()
+        .filter(|t| !t.kills.is_empty() && t.status != TrialStatus::InProgress)
+        .filter(|t| recording_of(t, recordings).is_some())
+        .map(|t| t.id)
+        .collect())
+}
+
 /// Runs `f` on a finished trial and its recording (found and linked here if
 /// needed), saves the store if anything changed, and returns the review.
 fn with_trial(
@@ -363,13 +416,7 @@ fn with_trial(
     let before = trial.clone();
     // A linked recording that is gone is looked for again. Trial ids start
     // at the app's launch time in ms (see `App::new`), which bounds the time.
-    let recording = trial
-        .recording
-        .as_ref()
-        .and_then(|id| recordings.iter().find(|r| &r.id == id))
-        .or_else(|| {
-            recording::find_for_trial(recordings, Some(trial.id), trial.started_at, &trial.kills)
-        });
+    let recording = recording_of(trial, recordings);
     if let Some(r) = recording {
         trial.recording = Some(r.id.clone());
     }
@@ -723,6 +770,14 @@ mod tests {
         assert!(close(rows[1].split.travel, 5.0));
         assert!(close(rows[1].split.fight, 15.0));
         assert!(close(rows[1].seek, 183.3));
+        // The own times in the table: the kill 5 s before, the fight start
+        // 1 s before (the mark when there is one), the leave start 2 s before.
+        assert!(close(rows[0].kill_seek, 174.3));
+        assert!(close(rows[0].fight_seek, 154.3));
+        assert!(close(rows[0].leave_seek, 176.3));
+        assert_eq!(rows[1].leave_seek, None);
+        assert_eq!(rows[2].kill_seek, None);
+        assert_eq!(review_rows(&camps, &marked, None, None)[0].kill_seek, None);
     }
 
     #[test]

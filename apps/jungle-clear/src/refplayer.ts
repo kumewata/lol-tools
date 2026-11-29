@@ -46,10 +46,14 @@ function showNote(text: string | null) {
   $("ref-video-note").hidden = !text;
 }
 
-/** Lays the two videos side by side while both are shown. */
+/**
+ * Lays the two videos side by side while both are shown, letting the review
+ * take the window's width so neither video is squeezed (src/styles.css).
+ */
 export function layoutVideos() {
   const both = !$("ref-video").hidden && !$("review-video").hidden;
   $("review-videos").classList.toggle("both", both);
+  $("review").classList.toggle("wide", both);
 }
 
 function close() {

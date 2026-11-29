@@ -426,6 +426,7 @@ pub fn run() {
             undo_split,
             review::review_trials,
             review::review_open,
+            review::review_recorded,
             review::review_set_mark,
             review::review_undo_mark,
         ])

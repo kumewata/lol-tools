@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type SplitRow, breakdownLine, delta, splitTable } from "../src/splits.ts";
+import { type OwnMoment, type SplitRow, OWN_LEAD, breakdownLine, delta, ownSeek, splitTable } from "../src/splits.ts";
 
 const empty: SplitRow = {
   camp: "blue",
@@ -125,4 +125,43 @@ test("the reference's fight start shows where it came from, and differing source
   assert.match(row, /title="自分とお手本で殴り始めの由来が違う/);
   const same = bodyRows(splitTable([killed({ start_source: "mark", ref_start_source: "manual" })]))[0];
   assert.doesNotMatch(same, /由来が違う/);
+});
+
+test("own times link to the own recording only where the table is given one", () => {
+  const row = killed({ leave: 78, start_source: "mark" });
+  const plain = bodyRows(splitTable([row]))[0];
+  assert.doesNotMatch(plain, /own-time/);
+  const seen: OwnMoment[] = [];
+  const html = bodyRows(
+    splitTable([row, { ...empty, camp: "gromp" }], {
+      ownVideo: (_r, i, moment) => {
+        seen.push(moment);
+        return `data-own-video="7" data-row="${i}" data-moment="${moment}"`;
+      },
+    }),
+  );
+  // Kill, fight start and leave start of the reached camp; nothing for the one not reached.
+  assert.deepEqual(seen, ["kill", "start", "leave"]);
+  assert.match(html[0], /class="link own-time" data-own-video="7" data-row="0" data-moment="kill" title="自分の録画を撃破の 5 秒前から見る">1:20.0</);
+  assert.match(html[0], /data-moment="start" title="自分の録画を殴り始めの 1 秒前から見る">0:57.0<\/button> <span class="source"/);
+  assert.match(html[0], /data-moment="leave" title="自分の録画を離脱開始の 2 秒前から見る">1:18.0</);
+  assert.doesNotMatch(html[1], /own-time/);
+  // The reference's times keep their own look.
+  const both = bodyRows(splitTable([row], { refVideo: { offset: 100 }, ownVideo: () => "data-seek=\"1\"" }))[0];
+  assert.match(both, /class="link ref-time"/);
+  assert.match(both, /class="link own-time" data-seek="1"/);
+});
+
+test("a time without a video second stays plain", () => {
+  const html = bodyRows(splitTable([killed()], { ownVideo: (_r, _i, m) => (m === "kill" ? null : "data-seek=\"3\"") }))[0];
+  assert.doesNotMatch(html, /data-moment|own-time"[^>]*>1:20.0/);
+  assert.match(html, /own-time" data-seek="3" title="自分の録画を殴り始め/);
+});
+
+test("own times seek to the review row's video second for that moment", () => {
+  const row = { kill_seek: 10, fight_seek: 5, leave_seek: null };
+  assert.equal(ownSeek(row, "kill"), 10);
+  assert.equal(ownSeek(row, "start"), 5);
+  assert.equal(ownSeek(row, "leave"), null);
+  assert.deepEqual(OWN_LEAD, { kill: 5, start: 1, leave: 2 });
 });
