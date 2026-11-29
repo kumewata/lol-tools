@@ -6,6 +6,7 @@
     <link rel="stylesheet" href="/src/styles.css" />
     <title>Jungle Clear</title>
     <script type="module" src="/src/main.ts" defer></script>
+    <script type="module" src="/src/review.ts" defer></script>
   </head>
 
   <body>
@@ -32,6 +33,23 @@
       <section>
         <h2>これまでの試行</h2>
         <div id="history"></div>
+      </section>
+
+      <section id="review">
+        <h2>録画で見直す</h2>
+        <p class="hint">
+          LoL Guide の録画から試行の映像を探す。行を押すと撃破の少し前から再生する。
+          再生中に <kbd>A</kbd> で殴り始め、<kbd>D</kbd> で離脱開始の印を打ち、<kbd>Z</kbd> で直前の印を消す。
+          <kbd>←</kbd><kbd>→</kbd> で 2 秒戻る・進む。
+        </p>
+        <div class="actions">
+          <select id="review-trial"></select>
+          <button id="review-refresh" type="button" title="試行と録画を読み直す">読み直す</button>
+        </div>
+        <p id="review-error" class="error" hidden></p>
+        <p id="review-info" class="hint"></p>
+        <video id="review-video" controls preload="metadata" hidden></video>
+        <div id="review-rows"></div>
       </section>
 
       <section>

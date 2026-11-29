@@ -1,6 +1,8 @@
 mod compare;
 mod live;
 mod model;
+mod recording;
+mod review;
 mod store;
 mod tracker;
 
@@ -307,6 +309,7 @@ pub fn run() {
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("store.json");
             app.manage(Mutex::new(App::new(path)));
+            app.manage(Mutex::new(review::ReviewState::default()));
             tauri::async_runtime::spawn(poll(app.handle().clone()));
             Ok(())
         })
@@ -319,6 +322,10 @@ pub fn run() {
             delete_reference,
             manual_split,
             undo_split,
+            review::review_trials,
+            review::review_open,
+            review::review_set_mark,
+            review::review_undo_mark,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
