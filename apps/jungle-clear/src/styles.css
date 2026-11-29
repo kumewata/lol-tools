@@ -61,11 +61,14 @@ header {
   min-width: 5em;
 }
 
+/* minmax(0, 1fr): the column may be narrower than the split table, which
+   then scrolls inside .table-scroll instead of widening the page. */
 main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 16px;
-  max-width: 900px;
+  max-width: 1200px;
 }
 
 section {
@@ -89,6 +92,34 @@ h2 {
 .table-scroll td,
 .table-scroll th {
   white-space: nowrap;
+}
+
+/* The camp column stays put while the table scrolls. Its background is
+   opaque so the columns scrolling under it do not show through. */
+.table-scroll th:first-child,
+.table-scroll td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+
+/* The breakdown seconds are folded until 内訳を出す. */
+.detail,
+.when-open {
+  display: none;
+}
+
+body.show-detail .detail {
+  display: table-cell;
+}
+
+body.show-detail .when-open {
+  display: inline;
+}
+
+body.show-detail .when-folded {
+  display: none;
 }
 
 table {
@@ -158,7 +189,20 @@ td.sub {
   font-size: 0.9rem;
 }
 
-.no-data {
+/* A value that could be there but is not; the title says why. */
+.gap {
+  color: var(--muted);
+  cursor: help;
+}
+
+.breakdown {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+
+.legend {
+  margin: 4px 0 0;
+  color: var(--muted);
   font-size: 0.8rem;
 }
 
@@ -246,9 +290,11 @@ button:disabled {
   opacity: 0.5;
 }
 
+/* Capped so the key line and the table stay in view under the video. */
 #review video {
   display: block;
   width: 100%;
+  max-height: 55vh;
   margin: 8px 0;
   background: #000;
   border-radius: 6px;
@@ -296,6 +342,22 @@ button:disabled {
   background: var(--bg);
 }
 
+/* The keys and where A / D go, right under the video. */
+.keys {
+  margin: 4px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.keys[hidden] {
+  display: none;
+}
+
+details.help {
+  border-bottom: none;
+}
+
 /* The segment under the playback (a mark goes there), and where A goes instead. */
 #review tbody td:first-child {
   border-left: 4px solid transparent;
@@ -331,8 +393,15 @@ button.link {
 }
 
 /* The segment that lost the most to the reference, and what to check there. */
-tr[data-worst] td {
-  background: color-mix(in srgb, var(--slower) 12%, transparent);
+/* Mixed into the panel, not transparent, so the sticky camp cell stays opaque. */
+.table-scroll tr[data-worst] td {
+  background: color-mix(in srgb, var(--slower) 12%, var(--panel));
+}
+
+@media (prefers-color-scheme: dark) {
+  .table-scroll tr[data-worst] td {
+    background: color-mix(in srgb, var(--slower) 18%, var(--panel));
+  }
 }
 
 .loss {
@@ -343,4 +412,9 @@ tr[data-worst] td {
   margin: 0;
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+details.loss-check {
+  border-bottom: none;
+  padding: 0;
 }

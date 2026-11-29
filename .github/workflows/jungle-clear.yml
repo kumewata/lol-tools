@@ -62,6 +62,9 @@ jobs:
       - name: Type-check and build frontend
         run: pnpm build
 
+      - name: Test frontend
+        run: pnpm test
+
       - name: Check Rust formatting
         working-directory: apps/jungle-clear/src-tauri
         run: cargo fmt --check

@@ -38,17 +38,22 @@
 
       <section id="review">
         <h2>録画で見直す</h2>
-        <p class="hint">
-          LoL Guide の録画から試行の映像を探す。試行を選ぶ（「これまでの試行」の「録画で見る」でもよい）と、その試行の開始の少し前で止め、「これまでの試行」と同じ表（お手本との累計差など）に録画の印を足して出す。行を押すと、そのキャンプの戦闘の少し前から再生する。
-          再生中に <kbd>A</kbd> で殴り始め、<kbd>D</kbd> で離脱開始の印を打ち、<kbd>Z</kbd> で直前の印を消す。
-          印は再生位置の区間のキャンプ（表で左に線が付いた行）に付く。前のキャンプを倒しきる前に次のキャンプを殴り始めたら <kbd>Shift</kbd>+<kbd>A</kbd> で次のキャンプの殴り始めにする。区間のキャンプにすでに前の殴り始めがあれば、<kbd>A</kbd> だけでも次のキャンプに付く（点線の行）。
-          殴り始めの印は、被弾開始の代わりに移動・戦闘の計算に使う。離脱開始の印は、撃破より前（そのキャンプへの最後の攻撃）で打ち、重なり・実際の移動の計算に使う。
-          <kbd>←</kbd><kbd>→</kbd> で 2 秒戻る・進む。
-        </p>
         <div class="actions">
           <select id="review-trial"></select>
           <button id="review-refresh" type="button" title="試行と録画を読み直す">読み直す</button>
         </div>
+        <details class="help">
+          <summary>使い方</summary>
+          <p class="hint">
+            LoL Guide の録画から試行の映像を探す。試行を選ぶ（「これまでの試行」の「録画で見る」でもよい）と、その試行の開始の少し前で止め、「これまでの試行」と同じ表（お手本との累計差など）に録画の印を足して出す。行を押すと、そのキャンプの戦闘の少し前から再生する。
+          </p>
+          <p class="hint">
+            印は再生位置の区間のキャンプ（表で左に線が付いた行）に付く。前のキャンプを倒しきる前に次のキャンプを殴り始めたら <kbd>Shift</kbd>+<kbd>A</kbd> で次のキャンプの殴り始めにする。区間のキャンプにすでに前の殴り始めがあれば、<kbd>A</kbd> だけでも次のキャンプに付く（点線の行）。付き先は動画の下のキーの行に出る。
+          </p>
+          <p class="hint">
+            殴り始めの印は、被弾開始の代わりに移動・戦闘の計算に使う。離脱開始の印は、撃破より前（そのキャンプへの最後の攻撃）で打ち、重なり・実際の移動の計算に使う。
+          </p>
+        </details>
         <p id="review-error" class="error" hidden></p>
         <p id="review-info" class="hint"></p>
         <ul id="review-nearby" class="hint" hidden></ul>
@@ -59,8 +64,8 @@
           </div>
           <p id="review-span-text" class="hint"></p>
         </div>
+        <p id="review-keys" class="keys" hidden></p>
         <p id="review-note" class="hint" hidden></p>
-        <p id="review-now" class="hint" hidden></p>
         <div id="review-rows"></div>
       </section>
 

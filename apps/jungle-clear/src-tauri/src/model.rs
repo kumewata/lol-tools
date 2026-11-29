@@ -46,6 +46,30 @@ pub struct Reference {
     /// where it is unknown. References saved before this field have it empty.
     #[serde(default)]
     pub fight_starts: Vec<Option<f64>>,
+    /// `fight_start_sources[i]` is where `fight_starts[i]` came from. References
+    /// saved before this field have it empty: the source is unknown.
+    #[serde(default)]
+    pub fight_start_sources: Vec<Option<StartSource>>,
+}
+
+/// Where a fight start came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartSource {
+    /// An attack-start mark set on the recording.
+    Mark,
+    /// The first hit taken, about 0.7 s after the first attack.
+    Hit,
+    /// Typed in with the reference times.
+    Manual,
+}
+
+/// The sources of typed-in fight starts.
+pub fn manual_sources(starts: &[Option<f64>]) -> Vec<Option<StartSource>> {
+    starts
+        .iter()
+        .map(|s| s.map(|_| StartSource::Manual))
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,10 +189,20 @@ impl Trial {
     /// When the fight at each killed camp began: the attack-start mark if one
     /// was set, else the detected hit. Raw `gameTime`, one per kill.
     pub fn fight_starts(&self) -> Vec<Option<f64>> {
+        self.sourced_fight_starts()
+            .into_iter()
+            .map(|s| s.map(|(t, _)| t))
+            .collect()
+    }
+
+    /// `fight_starts` with where each came from.
+    pub fn sourced_fight_starts(&self) -> Vec<Option<(f64, StartSource)>> {
         (0..self.kills.len())
             .map(|i| {
+                let hit = self.hits.get(i).copied().flatten();
                 self.mark(MarkKind::AttackStart, i)
-                    .or(self.hits.get(i).copied().flatten())
+                    .map(|t| (t, StartSource::Mark))
+                    .or(hit.map(|t| (t, StartSource::Hit)))
             })
             .collect()
     }
@@ -188,16 +222,17 @@ impl Trial {
             return None;
         }
         let since_start = |t: f64| t - self.started_at;
+        let starts = self.sourced_fight_starts();
         Some(Reference {
             id,
             route_id: self.route_id.clone(),
             name,
             kills: self.kills.iter().copied().map(since_start).collect(),
-            fight_starts: self
-                .fight_starts()
-                .into_iter()
-                .map(|t| t.map(since_start))
+            fight_starts: starts
+                .iter()
+                .map(|s| s.map(|(t, _)| since_start(t)))
                 .collect(),
+            fight_start_sources: starts.iter().map(|s| s.map(|(_, src)| src)).collect(),
         })
     }
 }
@@ -420,6 +455,17 @@ mod tests {
         assert_eq!(reference.route_id, "blue-6");
         assert_eq!(reference.kills, [80.0, 100.0]);
         assert_eq!(reference.fight_starts, [Some(55.0), None]);
+        assert_eq!(
+            reference.fight_start_sources,
+            [Some(StartSource::Mark), None]
+        );
+        trial.marks.clear();
+        let reference = trial.to_reference("r".into(), "n".into()).unwrap();
+        assert_eq!(reference.fight_starts, [Some(56.0), None]);
+        assert_eq!(
+            reference.fight_start_sources,
+            [Some(StartSource::Hit), None]
+        );
     }
 
     #[test]
@@ -430,6 +476,7 @@ mod tests {
         .unwrap();
         assert_eq!(reference.kills, [80.0, 95.5]);
         assert!(reference.fight_starts.is_empty());
+        assert!(reference.fight_start_sources.is_empty());
     }
 
     #[test]

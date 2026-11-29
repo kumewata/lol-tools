@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::compare::{Loss, SplitRow, biggest_loss, trial_rows};
+use crate::compare::{Breakdown, Loss, SplitRow, biggest_loss, breakdown, trial_rows};
 use crate::model::{Camp, MarkKind, Reference, Trial, TrialStatus};
 use crate::recording::{self, Recording};
 
@@ -288,6 +288,8 @@ pub struct ReviewView {
     rows: Vec<ReviewRow>,
     /// Where the most time was lost to the reference, if anywhere.
     loss: Option<Loss>,
+    /// The overall delta split into travel and fight.
+    breakdown: Option<Breakdown>,
     span: Option<TrialSpan>,
     /// The reference the rows are compared against: the one selected for the
     /// trial's route, as in the trial history.
@@ -389,9 +391,11 @@ fn with_trial(
         _ => None,
     };
     let reference = app.store.active_reference(&trial.route_id);
+    let splits = trial_rows(&camps, &trial, reference);
     Ok(ReviewView {
         trial_id,
-        loss: biggest_loss(&trial_rows(&camps, &trial, reference)),
+        loss: biggest_loss(&splits),
+        breakdown: breakdown(&splits),
         rows: review_rows(&camps, &trial, reference, recording),
         reference_name: reference.map(|r| r.name.clone()),
         span: recording.and_then(|r| trial_span(&trial, next, r)),
@@ -488,7 +492,7 @@ pub fn review_undo_mark(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Mark;
+    use crate::model::{Mark, StartSource};
     use crate::recording::SyncPoint;
 
     fn trial(marks: Vec<Mark>) -> Trial {
@@ -669,7 +673,7 @@ mod tests {
         let plain = review_rows(&camps, &trial(Vec::new()), None, Some(&recording()));
         assert!(close(plain[0].split.kill, 80.0));
         assert!(close(plain[0].detected_hit, 57.0));
-        assert!(!plain[0].split.start_marked);
+        assert_eq!(plain[0].split.start_source, Some(StartSource::Hit));
         // Blue spawns at 0:55, so travel is 2 s and the fight 23 s.
         assert!(close(plain[0].split.travel, 2.0));
         assert!(close(plain[0].split.fight, 23.0));
@@ -704,7 +708,7 @@ mod tests {
         ]);
         let rows = review_rows(&camps, &marked, None, Some(&recording()));
         assert!(close(rows[0].split.hit, 56.0));
-        assert!(rows[0].split.start_marked);
+        assert_eq!(rows[0].split.start_source, Some(StartSource::Mark));
         assert!(close(rows[0].detected_hit, 57.0));
         assert!(close(rows[0].split.travel, 1.0));
         assert!(close(rows[0].split.fight, 24.0));
@@ -730,6 +734,7 @@ mod tests {
             name: "お手本".into(),
             kills: vec![78.0, 96.0, 120.0],
             fight_starts: vec![Some(56.0), None, None],
+            fight_start_sources: vec![],
         };
         let t = trial(Vec::new());
         let rows = review_rows(&camps, &t, Some(&reference), Some(&recording()));

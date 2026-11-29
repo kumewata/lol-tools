@@ -2,6 +2,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import {
+  type Breakdown,
   type Loss,
   type SplitRow,
   type Status,
@@ -11,7 +12,6 @@ import {
   clock as fullClock,
   dateTime,
   hourMinute,
-  deltaSummary,
   escapeHtml,
   splitTable,
 } from "./splits";
@@ -46,6 +46,7 @@ type ReviewView = {
   recording: { id: string; video_path: string; started_at_ms: number } | null;
   rows: ReviewRow[];
   loss: Loss | null;
+  breakdown: Breakdown | null;
   span: TrialSpan | null;
   reference_name: string | null;
   recordings_dir: string | null;
@@ -68,7 +69,7 @@ function clock(seconds: number | null): string {
 
 // With a mark in the fight-start cell, the detected hit it replaced.
 function startNote(r: ReviewRow): string {
-  return r.start_marked && r.detected_hit !== null
+  return r.start_source === "mark" && r.detected_hit !== null
     ? ` <span class="source" title="体力が下がり始めた時刻（自動検知）">被弾 ${clock(r.detected_hit)}</span>`
     : "";
 }
@@ -100,7 +101,8 @@ function attackTarget(v: ReviewView, seg: number, t: number): number {
   return earlier !== null && earlier < t && seg + 1 < v.rows.length ? seg + 1 : seg;
 }
 
-// Highlights the segment's row under the playback and says where A / Shift+A go.
+// Highlights the segment's row under the playback, and right under the video
+// lists the keys with the camp each mark would go to.
 function renderPlayhead() {
   const t = $<HTMLVideoElement>("review-video").currentTime;
   const seg = view?.recording ? segmentAt(view, t) : null;
@@ -110,13 +112,25 @@ function renderPlayhead() {
     tr.classList.toggle("now", i === seg);
     tr.classList.toggle("a-target", i === target && i !== seg);
   }
-  const now = $("review-now");
-  now.hidden = !view || seg === null;
-  if (!view || seg === null || target === null) return;
-  const name = (i: number) => CAMP_LABELS[view!.rows[i].camp];
-  const next = seg + 1 < view.rows.length ? `、Shift+A → ${name(seg + 1)}` : "";
-  const moved = target !== seg ? `（${name(seg)} はもう殴り始めの印があるので次へ）` : "";
-  now.textContent = `いまは ${name(seg)} の区間。A → ${name(target)}${moved}${next}`;
+  const keys = $("review-keys");
+  keys.hidden = !view?.recording;
+  if (!view?.recording) return;
+  const name = (i: number) => `<strong>${CAMP_LABELS[view!.rows[i].camp]}</strong>`;
+  const items =
+    seg === null || target === null
+      ? ["区間の外（印は付かない）", "<kbd>A</kbd> 殴り始め", "<kbd>D</kbd> 離脱開始"]
+      : [
+          `いまは ${name(seg)} の区間`,
+          target === seg
+            ? `<kbd>A</kbd> 殴り始め → ${name(seg)}`
+            : `<kbd>A</kbd> 殴り始め → ${name(target)}（${CAMP_LABELS[view.rows[seg].camp]} は印があるので次へ）`,
+          // With A already going to the next camp, Shift+A says nothing new.
+          ...(target === seg && seg + 1 < view.rows.length ? [`<kbd>Shift</kbd>+<kbd>A</kbd> → ${name(seg + 1)}`] : []),
+          `<kbd>D</kbd> 離脱開始 → ${name(seg)}`,
+        ];
+  items.push("<kbd>Z</kbd> 取り消し", "<kbd>←</kbd><kbd>→</kbd> 2 秒", "<kbd>Space</kbd> 再生/停止");
+  const html = items.join(" ・ ");
+  if (keys.innerHTML !== html) keys.innerHTML = html;
 }
 
 // A button that plays the moment the time was lost: the walk from a little
@@ -204,17 +218,13 @@ function render(v: ReviewView) {
   $("review-nearby").innerHTML = nearby.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
   $("review-nearby").hidden = !nearby.length;
   video.hidden = !v.recording;
-  const summary = [
-    v.reference_name === null ? "お手本なし" : `お手本「${escapeHtml(v.reference_name)}」と比べる`,
-    deltaSummary(v.rows),
-  ]
-    .filter(Boolean)
-    .join(" ・ ");
+  const summary = v.reference_name === null ? "お手本なし" : `お手本「${escapeHtml(v.reference_name)}」と比べる`;
   $("review-rows").innerHTML =
     `<p class="hint">${summary}</p>` + splitTable(v.rows, {
       startNote,
       rowAttrs,
       loss: v.loss,
+      breakdown: v.breakdown,
       lossAction: v.recording ? lossAction : undefined,
     });
   renderSpan();
@@ -297,11 +307,15 @@ async function loadTrials() {
 async function mark(kind: MarkKind, next: boolean) {
   if (!view?.recording) return;
   const videoS = $<HTMLVideoElement>("review-video").currentTime;
+  const seg = segmentAt(view, videoS);
   try {
     const v = await invoke<MarkedView>("review_set_mark", { trialId: view.trial_id, kind, videoS, next });
     render(v);
     showError(null);
-    showNote(`${CAMP_LABELS[v.marked.camp]} の${MARK_LABELS[kind]}を ${clock(v.marked.at)} に記録`);
+    const forwarded = kind === "attack_start" && !next && seg !== null && v.rows[seg].camp !== v.marked.camp;
+    showNote(
+      `${CAMP_LABELS[v.marked.camp]} の${MARK_LABELS[kind]}を ${clock(v.marked.at)} に記録${forwarded ? "（自動で次のキャンプへ。Z で戻せる）" : ""}`,
+    );
   } catch (err) {
     showError(err);
   }

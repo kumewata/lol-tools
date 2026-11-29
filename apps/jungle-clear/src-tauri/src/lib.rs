@@ -13,8 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use compare::{Loss, SplitRow, biggest_loss, trial_rows};
-use model::{Camp, Reference, Route, Trial, parse_reference_times};
+use compare::{Breakdown, Loss, SplitRow, biggest_loss, breakdown, trial_rows};
+use model::{Camp, Reference, Route, Trial, manual_sources, parse_reference_times};
 use store::Store;
 use tracker::Tracker;
 
@@ -38,6 +38,8 @@ struct TrialView {
     rows: Vec<SplitRow>,
     /// Where the most time was lost to the reference, if anywhere.
     loss: Option<Loss>,
+    /// The overall delta split into travel and fight.
+    breakdown: Option<Breakdown>,
 }
 
 /// Everything the window shows. Every command returns it and the poll loop emits it.
@@ -107,6 +109,7 @@ impl App {
         TrialView {
             trial: trial.clone(),
             loss: biggest_loss(&rows),
+            breakdown: breakdown(&rows),
             rows,
         }
     }
@@ -236,6 +239,7 @@ fn save_reference(
             route_id: route.id,
             name: reference_name(&name),
             kills,
+            fight_start_sources: manual_sources(&fight_starts),
             fight_starts,
         });
         Ok(())
