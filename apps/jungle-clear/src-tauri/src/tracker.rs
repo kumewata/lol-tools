@@ -199,6 +199,16 @@ impl Tracker {
         }
     }
 
+    /// Notes the champion of the running trial once, from the latest poll.
+    /// A trial keeps the champion it started with.
+    pub fn stamp_champion(&mut self, champion: Option<&str>) {
+        if let (Some(trial), Some(name)) = (self.current.as_mut(), champion)
+            && trial.champion.is_none()
+        {
+            trial.champion = Some(name.to_string());
+        }
+    }
+
     /// The game went away (closed, loading screen). Closes the trial.
     pub fn disconnect(&mut self) -> Option<Trial> {
         self.prev = None;
@@ -264,6 +274,7 @@ impl Tracker {
             status: TrialStatus::InProgress,
             marks: Vec::new(),
             recording: None,
+            champion: None,
         });
         self.next_id += 1;
     }
@@ -351,6 +362,24 @@ mod tests {
         t.feed(s(2.0, 500.0, 1, 0));
         t.stamp_start(1_002_000);
         assert_eq!(t.current().unwrap().started_at_ms, Some(1_002_000));
+    }
+
+    #[test]
+    fn stamps_the_champion_once_per_trial() {
+        let mut t = tracker(2);
+        t.stamp_champion(Some("Talon"));
+        assert!(t.current().is_none());
+        t.feed(s(10.0, 500.0, 1, 0));
+        t.stamp_champion(None);
+        assert_eq!(t.current().unwrap().champion, None);
+        t.stamp_champion(Some("Talon"));
+        t.stamp_champion(Some("Kayn"));
+        assert_eq!(t.current().unwrap().champion.as_deref(), Some("Talon"));
+        // A reset starts a new trial with the champion read after it.
+        t.feed(s(2.0, 500.0, 1, 0));
+        assert_eq!(t.current().unwrap().champion, None);
+        t.stamp_champion(Some("Kayn"));
+        assert_eq!(t.current().unwrap().champion.as_deref(), Some("Kayn"));
     }
 
     #[test]

@@ -17,7 +17,8 @@ pub fn client() -> reqwest::Client {
         .expect("TLS backend is available")
 }
 
-pub async fn fetch(client: &reqwest::Client) -> Result<Sample, String> {
+/// One poll: the sample the tracker reads and the champion being played.
+pub async fn fetch(client: &reqwest::Client) -> Result<(Sample, Option<String>), String> {
     let body: Value = client
         .get(ALL_GAME_DATA_URL)
         .send()
@@ -27,20 +28,45 @@ pub async fn fetch(client: &reqwest::Client) -> Result<Sample, String> {
         .json()
         .await
         .map_err(|e| e.to_string())?;
-    parse(&body).ok_or_else(|| {
-        "allgamedata is missing gameTime, currentGold, level, or the active player".into()
-    })
+    let sample = parse(&body).ok_or_else(|| {
+        "allgamedata is missing gameTime, currentGold, level, or the active player".to_string()
+    })?;
+    Ok((sample, champion(&body)))
 }
 
-pub fn parse(data: &Value) -> Option<Sample> {
+/// The active player's entry in `allPlayers`, matched by Riot ID (or the
+/// summoner name older clients give).
+fn active_player(data: &Value) -> Option<&Value> {
     let active = &data["activePlayer"];
     let me = active["riotId"]
         .as_str()
         .or(active["summonerName"].as_str())?;
-    let player = data["allPlayers"]
+    data["allPlayers"]
         .as_array()?
         .iter()
-        .find(|p| p["riotId"].as_str() == Some(me) || p["summonerName"].as_str() == Some(me))?;
+        .find(|p| p["riotId"].as_str() == Some(me) || p["summonerName"].as_str() == Some(me))
+}
+
+/// Prefix of `rawChampionName` before the champion's id.
+const RAW_CHAMPION_PREFIX: &str = "game_character_displayname_";
+
+/// The active player's champion as its id ("Talon"): `rawChampionName`
+/// without its prefix, which does not change with the client's language,
+/// else `championName`.
+pub fn champion(data: &Value) -> Option<String> {
+    let player = active_player(data)?;
+    let raw = player["rawChampionName"]
+        .as_str()
+        .and_then(|r| r.strip_prefix(RAW_CHAMPION_PREFIX));
+    raw.or(player["championName"].as_str())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+}
+
+pub fn parse(data: &Value) -> Option<Sample> {
+    let active = &data["activePlayer"];
+    let player = active_player(data)?;
     let stats = &active["championStats"];
     // Optional: without health the tracker still times kills, just not hits.
     let health = stats["currentHealth"]
@@ -89,6 +115,35 @@ mod tests {
                 }),
             })
         );
+    }
+
+    #[test]
+    fn champion_is_the_raw_id_of_the_active_player() {
+        let data = json!({
+            "activePlayer": {"riotId": "Me#JP1"},
+            "allPlayers": [
+                {"riotId": "Other#JP1", "championName": "Annie",
+                 "rawChampionName": "game_character_displayname_Annie"},
+                {"riotId": "Me#JP1", "championName": "タロン",
+                 "rawChampionName": "game_character_displayname_Talon"}
+            ]
+        });
+        assert_eq!(champion(&data).as_deref(), Some("Talon"));
+    }
+
+    #[test]
+    fn champion_falls_back_to_the_display_name_or_none() {
+        let data = json!({
+            "activePlayer": {"summonerName": "Me"},
+            "allPlayers": [{"summonerName": "Me", "championName": "Talon"}]
+        });
+        assert_eq!(champion(&data).as_deref(), Some("Talon"));
+        let data = json!({
+            "activePlayer": {"summonerName": "Me"},
+            "allPlayers": [{"summonerName": "Me", "championName": " "}]
+        });
+        assert_eq!(champion(&data), None);
+        assert_eq!(champion(&json!({"errorCode": "RESOURCE_NOT_FOUND"})), None);
     }
 
     #[test]

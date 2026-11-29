@@ -3,6 +3,7 @@ mod live;
 mod model;
 mod recording;
 mod review;
+mod stats;
 mod store;
 mod tracker;
 
@@ -10,15 +11,16 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use compare::{Breakdown, Loss, SplitRow, biggest_loss, breakdown, trial_rows};
 use model::{
-    Camp, Reference, Route, Trial, manual_sources, parse_reference_times, parse_reference_video,
-    youtube_url_at, youtube_video_id,
+    Camp, Reference, Route, Trial, manual_sources, parse_champion, parse_reference_times,
+    parse_reference_video, youtube_url_at, youtube_video_id,
 };
+use stats::{Stats, StatsFilter, local_day_start, route_stats};
 use store::Store;
 use tracker::Tracker;
 
@@ -33,6 +35,8 @@ struct App {
     tracker: Tracker,
     connected: bool,
     game_time: Option<f64>,
+    /// Minutes the window's clock is ahead of UTC, for where "today" begins.
+    utc_offset_min: i32,
 }
 
 #[derive(Serialize, PartialEq)]
@@ -59,6 +63,9 @@ struct Snapshot {
     reference_id: Option<String>,
     current: Option<TrialView>,
     history: Vec<TrialView>,
+    stats_filter: StatsFilter,
+    /// The route's stats under `stats_filter`, against the selected reference.
+    stats: Stats,
 }
 
 fn now_ms() -> u64 {
@@ -78,6 +85,7 @@ impl App {
             tracker,
             connected: false,
             game_time: None,
+            utc_offset_min: 0,
         }
     }
 
@@ -130,6 +138,15 @@ impl App {
             .take(HISTORY_LEN)
             .map(|t| self.view(t))
             .collect();
+        let reference = self.store.active_reference(&route.id);
+        let stats = route_stats(
+            &route.id,
+            &route.camps,
+            &self.store.trials,
+            reference,
+            &self.store.settings.stats,
+            local_day_start(now_ms(), self.utc_offset_min),
+        );
         Snapshot {
             connected: self.connected,
             game_time: self.game_time,
@@ -142,9 +159,11 @@ impl App {
                 .filter(|r| r.route_id == route.id)
                 .cloned()
                 .collect(),
-            reference_id: self.store.active_reference(&route.id).map(|r| r.id.clone()),
+            reference_id: reference.map(|r| r.id.clone()),
             current: current.map(|t| self.view(t)),
             history,
+            stats_filter: self.store.settings.stats.clone(),
+            stats,
             route,
         }
     }
@@ -174,9 +193,26 @@ fn with_app<T>(
     Ok(app.snapshot())
 }
 
+/// `utc_offset_minutes`: how far the window's clock is ahead of UTC, for
+/// the stats' "today".
 #[tauri::command]
-fn get_snapshot(app: Shared) -> Result<Snapshot, String> {
-    with_app(&app, |_| Ok(()))
+fn get_snapshot(app: Shared, utc_offset_minutes: Option<i32>) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        if let Some(offset) = utc_offset_minutes {
+            a.utc_offset_min = offset;
+        }
+        Ok(())
+    })
+}
+
+/// Sets what the stats count and keeps it for the next run.
+#[tauri::command]
+fn set_stats_filter(app: Shared, filter: StatsFilter) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        a.store.settings.stats = filter;
+        a.save();
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -223,36 +259,42 @@ fn reference_name(name: &str) -> String {
     }
 }
 
-/// Saves typed-in reference times ("1:42.3") for the active route and selects
-/// them: a kill and an optional fight start (blank when unknown) per camp, and
-/// an optional YouTube video with the video time where the first camp's fight
+/// What the reference form sends: a kill and an optional fight start (blank
+/// when unknown) per camp as typed ("1:42.3"), an optional champion, and an
+/// optional YouTube video with the video time where the first camp's fight
 /// starts (see `Reference::video_anchor`).
-#[tauri::command]
-fn save_reference(
-    app: Shared,
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReferenceForm {
     name: String,
+    champion: String,
     times: Vec<String>,
     starts: Vec<String>,
     video_url: String,
     video_anchor: String,
-) -> Result<Snapshot, String> {
+}
+
+/// Saves a typed-in reference for the active route and selects it.
+#[tauri::command]
+fn save_reference(app: Shared, form: ReferenceForm) -> Result<Snapshot, String> {
     with_app(&app, |a| {
         let route = a.store.active_route();
-        if times.len() != route.camps.len() {
+        if form.times.len() != route.camps.len() {
             return Err("キャンプの数だけ時刻を入れてください".into());
         }
-        let (kills, fight_starts) = parse_reference_times(&times, &starts)?;
-        let (video_url, video_anchor) = parse_reference_video(&video_url, &video_anchor)?;
+        let (kills, fight_starts) = parse_reference_times(&form.times, &form.starts)?;
+        let (video_url, video_anchor) = parse_reference_video(&form.video_url, &form.video_anchor)?;
         a.add_reference(Reference {
             id: format!("ref-{}", now_ms()),
             route_id: route.id,
-            name: reference_name(&name),
+            name: reference_name(&form.name),
             kills,
             fight_start_sources: manual_sources(&fight_starts),
             fight_starts,
             video_url,
             video_anchor,
             video_offset: None,
+            champion: parse_champion(&form.champion),
         });
         Ok(())
     })
@@ -276,25 +318,18 @@ fn reference_from_trial(app: Shared, trial_id: u64, name: String) -> Result<Snap
     })
 }
 
-/// Overwrites a saved reference's name, times and video and selects it; its id
-/// and route stay.
+/// Overwrites a saved reference with the form and selects it; its id and
+/// route stay.
 #[tauri::command]
-fn update_reference(
-    app: Shared,
-    id: String,
-    name: String,
-    times: Vec<String>,
-    starts: Vec<String>,
-    video_url: String,
-    video_anchor: String,
-) -> Result<Snapshot, String> {
+fn update_reference(app: Shared, id: String, form: ReferenceForm) -> Result<Snapshot, String> {
     with_app(&app, |a| {
         a.store.update_reference(
             &id,
-            reference_name(&name),
-            &times,
-            &starts,
-            (&video_url, &video_anchor),
+            reference_name(&form.name),
+            &form.champion,
+            &form.times,
+            &form.starts,
+            (&form.video_url, &form.video_anchor),
         )?;
         a.store.selected_reference = Some(id);
         a.save();
@@ -373,12 +408,13 @@ async fn poll(handle: AppHandle) {
             let state = handle.state::<Mutex<App>>();
             let Ok(mut app) = state.lock() else { return };
             match result {
-                Ok(sample) => {
+                Ok((sample, champion)) => {
                     failures = 0;
                     app.connected = true;
                     app.game_time = Some(sample.game_time);
                     let closed = app.tracker.feed(sample);
                     app.tracker.stamp_start(now_ms());
+                    app.tracker.stamp_champion(champion.as_deref());
                     app.record(closed);
                 }
                 Err(_) => {
@@ -414,6 +450,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
+            set_stats_filter,
             select_route,
             save_route,
             select_reference,

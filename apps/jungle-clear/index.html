@@ -36,6 +36,18 @@
         <div id="history"></div>
       </section>
 
+      <section id="stats">
+        <h2>集計</h2>
+        <div class="actions">
+          <label>チャンピオン <select id="stats-champion"></select></label>
+          <label>期間 <select id="stats-period"></select></label>
+          <label title="全キャンプを回り切らずにリセットした試行を、倒したキャンプまで数える"
+            ><input id="stats-aborted" type="checkbox" /> 中断した試行も到達したキャンプまで含める</label
+          >
+        </div>
+        <div id="stats-body"></div>
+      </section>
+
       <section id="review">
         <h2>録画で見直す</h2>
         <div class="actions">
@@ -102,6 +114,10 @@
           </p>
           <div id="reference-fields" class="fields"></div>
           <label>名前 <input id="reference-name" placeholder="お手本" /></label>
+          <label title="API の表記（例: Talon）。試行の集計をチャンピオンで絞るときにそろえる"
+            >チャンピオン（任意） <input id="reference-champion" list="champion-names" placeholder="例: Talon" size="12"
+          /></label>
+          <datalist id="champion-names"></datalist>
           <fieldset class="video-fields">
             <legend>お手本の動画（任意）</legend>
             <label>YouTube の URL <input id="reference-video-url" type="url" placeholder="https://www.youtube.com/watch?v=…" /></label>
@@ -114,7 +130,7 @@
         </form>
         <h3>この試行をお手本にする</h3>
         <p class="hint">
-          完走した試行の撃破と殴り始めをお手本にする。殴り始めは、録画で印を打ったキャンプは印、ほかは被弾開始を使う。
+          完走した試行の撃破と殴り始めとチャンピオンをお手本にする。殴り始めは、録画で印を打ったキャンプは印、ほかは被弾開始を使う。
         </p>
         <form id="reference-trial-form">
           <select id="reference-trial"></select>

@@ -533,3 +533,20 @@ details.loss-check {
   border-bottom: none;
   padding: 0;
 }
+
+/* The stats section: the overall time, then the per-camp table. */
+.stats-total {
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+}
+
+.stats .count {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* The spread of the camp that varies the most. */
+.stats td.worst {
+  color: var(--slower);
+  font-weight: 600;
+}

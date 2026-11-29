@@ -19,6 +19,17 @@ import {
 import { refVideoOption, setReference } from "./refplayer";
 import { anchorLabel, parseClock, videoClock } from "./refvideo";
 import { type ReviewRequest, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
+import {
+  type Stats,
+  type StatsFilter,
+  PERIODS,
+  championOptions,
+  championValue,
+  parseChampion,
+  parsePeriod,
+  periodValue,
+  statsBody,
+} from "./stats";
 
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
 type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
@@ -30,6 +41,7 @@ type Reference = {
   fight_starts: (number | null)[];
   video_url: string | null;
   video_anchor: number | null;
+  champion: string | null;
 };
 type Mark = { kind: "attack_start" | "leave_start"; game_time: number };
 type TrialView = {
@@ -41,6 +53,7 @@ type TrialView = {
   hits: (number | null)[];
   status: Status;
   marks: Mark[];
+  champion: string | null;
   rows: SplitRow[];
   loss: Loss | null;
   breakdown: Breakdown | null;
@@ -55,6 +68,8 @@ type Snapshot = {
   reference_id: string | null;
   current: TrialView | null;
   history: TrialView[];
+  stats_filter: StatsFilter;
+  stats: Stats;
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -81,6 +96,7 @@ function trialLabel(t: TrialView): string {
   const attacks = t.marks.filter((m) => m.kind === "attack_start").length;
   const last = t.rows[t.rows.length - 1]?.total_delta;
   return [
+    t.champion,
     `最終撃破 ${clock(lastKill(t))}`,
     last == null ? null : `総合差 ${last > 0 ? "+" : ""}${last.toFixed(1)}`,
     `殴り始めの印 ${attacks}/${t.kills.length}`,
@@ -101,6 +117,7 @@ const referenceInputs = (name: "time" | "start") => [
 function setEditing(reference: Reference | null) {
   editingId = reference?.id ?? null;
   $<HTMLInputElement>("reference-name").value = reference?.name ?? "";
+  $<HTMLInputElement>("reference-champion").value = reference?.champion ?? "";
   referenceInputs("time").forEach((input, i) => {
     input.value = reference ? clock(reference.kills[i]) : "";
   });
@@ -146,7 +163,7 @@ function render(s: Snapshot) {
   setOptions($("route"), s.routes.map((r) => [r.id, r.name]), s.route.id);
   setOptions(
     $("reference"),
-    [["", "なし"], ...s.references.map((r): [string, string] => [r.id, r.name])],
+    [["", "なし"], ...s.references.map((r): [string, string] => [r.id, r.champion ? `${r.name}（${r.champion}）` : r.name])],
     s.reference_id ?? "",
   );
   $<HTMLButtonElement>("delete-reference").disabled = s.reference_id === null;
@@ -191,7 +208,7 @@ function render(s: Snapshot) {
     ? s.history
         .map(
           (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
-            <summary>${[dateTime(t.started_at_ms), STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows)].filter(Boolean).join(" ・ ")}${
+            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows)].filter(Boolean).join(" ・ ")}${
               t.status === "in_progress"
                 ? ""
                 : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
@@ -201,6 +218,8 @@ function render(s: Snapshot) {
         )
         .join("")
     : `<p class="hint">まだ記録がない。</p>`;
+
+  renderStats(s);
 
   const finished = JSON.stringify(
     [...(s.current ? [s.current] : []), ...s.history].filter((t) => t.status !== "in_progress").map((t) => t.id),
@@ -236,6 +255,21 @@ function render(s: Snapshot) {
   }
   // Switching routes or deleting the reference ends the edit.
   if (editingId !== null && !s.references.some((r) => r.id === editingId)) setEditing(null);
+}
+
+function renderStats(s: Snapshot) {
+  const filter = s.stats_filter;
+  setOptions($("stats-champion"), championOptions(s.stats, filter.champion), championValue(filter.champion));
+  setOptions($("stats-period"), PERIODS, periodValue(filter.period));
+  $<HTMLInputElement>("stats-aborted").checked = filter.include_aborted;
+  $("stats-body").innerHTML = statsBody(s.stats, filter);
+  const names = s.stats.champions.map((n) => `<option value="${escapeHtml(n)}"></option>`).join("");
+  if ($("champion-names").innerHTML !== names) $("champion-names").innerHTML = names;
+}
+
+/** Saves the stats filter with one field changed. */
+function setStatsFilter(change: Partial<StatsFilter>) {
+  if (latest) void call("set_stats_filter", { filter: { ...latest.stats_filter, ...change } });
 }
 
 /** Runs a command and renders its snapshot. Returns whether it succeeded. */
@@ -284,16 +318,17 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   $("reference-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const args = {
+    const form = {
       name: $<HTMLInputElement>("reference-name").value,
+      champion: $<HTMLInputElement>("reference-champion").value,
       times: referenceInputs("time").map((i) => i.value),
       starts: referenceInputs("start").map((i) => i.value),
       videoUrl: $<HTMLInputElement>("reference-video-url").value,
       videoAnchor: $<HTMLInputElement>("reference-video-anchor").value,
     };
     if (editingId === null) {
-      await call("save_reference", args);
-    } else if (await call("update_reference", { id: editingId, ...args })) {
+      await call("save_reference", { form });
+    } else if (await call("update_reference", { id: editingId, form })) {
       setEditing(null);
     }
   });
@@ -355,9 +390,18 @@ window.addEventListener("DOMContentLoaded", async () => {
   window.addEventListener("recorded-trials", () => {
     if (latest) render(latest);
   });
+  $("stats-champion").addEventListener("change", (e) =>
+    setStatsFilter({ champion: parseChampion((e.target as HTMLSelectElement).value) }),
+  );
+  $("stats-period").addEventListener("change", (e) =>
+    setStatsFilter({ period: parsePeriod((e.target as HTMLSelectElement).value) }),
+  );
+  $("stats-aborted").addEventListener("change", (e) =>
+    setStatsFilter({ include_aborted: (e.target as HTMLInputElement).checked }),
+  );
   $("split").addEventListener("click", () => call("manual_split"));
   $("undo").addEventListener("click", () => call("undo_split"));
 
   await listen<Snapshot>("snapshot", (e) => render(e.payload));
-  await call("get_snapshot");
+  await call("get_snapshot", { utcOffsetMinutes: -new Date().getTimezoneOffset() });
 });
