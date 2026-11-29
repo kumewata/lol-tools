@@ -736,6 +736,7 @@ mod tests {
             fight_starts: vec![Some(56.0), None, None],
             fight_start_sources: vec![],
             video_url: None,
+            video_anchor: None,
             video_offset: None,
         };
         let t = trial(Vec::new());

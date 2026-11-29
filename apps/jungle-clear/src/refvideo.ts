@@ -1,7 +1,48 @@
 // Where in the reference's YouTube video a moment of the split table is.
 // The reference's times are in-game seconds since the trial's start, and
-// `offset` is the video second at that start (src-tauri/src/model.rs).
-import type { Loss, SplitRow } from "./splits.ts";
+// `offset` is the video second at that start. A reference stores the video
+// second of its anchor instead (`video_anchor` in src-tauri/src/model.rs).
+import type { Camp, Loss, SplitRow } from "./splits.ts";
+
+/** When `camp` first spawns, as `Camp::first_spawn` in src-tauri/src/model.rs. */
+export function firstSpawn(camp: Camp): number {
+  return camp === "gromp" ? 67 : 55;
+}
+
+/**
+ * The in-game time a reference's video anchor shows: its first camp's fight
+ * start, or without one the spawn of `firstCamp` (`Reference::anchor_time`).
+ */
+export function anchorTime(firstStart: number | null | undefined, firstCamp: Camp | undefined): number {
+  return firstStart ?? (firstCamp ? firstSpawn(firstCamp) : 55);
+}
+
+/** A typed-in clock ("0:58.5", "58.5") as `parse_clock` reads it, or null. */
+export function parseClock(text: string): number | null {
+  const m = /^(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(text.trim());
+  if (!m) return null;
+  const s = Number(m[2]);
+  if (m[1] !== undefined && s >= 60) return null;
+  return Number(m[1] ?? 0) * 60 + s;
+}
+
+/**
+ * The label before the video anchor field: which moment of the video to type
+ * in, for a reference whose first camp is `firstCamp` (named `name`) and
+ * fight starts there at `firstStart` (null when it has none).
+ */
+export function anchorLabel(firstStart: number | null, firstCamp: Camp | undefined, name: string): string {
+  const camp = name ? `（${name}）` : "";
+  const at = videoClock(anchorTime(firstStart, firstCamp));
+  return firstStart === null
+    ? `お手本に殴り始めがないので、最初のキャンプ${camp}が出現した場面（ゲーム内 ${at}）が動画の`
+    : `最初のキャンプ${camp}を殴り始めた場面（ゲーム内 ${at}）が動画の`;
+}
+
+/** The video second at in-game 0:00 for a video `anchor` shown at in-game `anchorAt`. */
+export function videoOffset(anchor: number, anchorAt: number): number {
+  return anchor - anchorAt;
+}
 
 /** How far before a moment playback starts, matching the recording review. */
 export const LEAD = { kill: 5, start: 1, travel: 2 } as const;

@@ -2,7 +2,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { embedUrl, lossSecond, rowSeconds, videoClock, videoId, videoSecond } from "../src/refvideo.ts";
+import {
+  anchorLabel,
+  anchorTime,
+  embedUrl,
+  lossSecond,
+  parseClock,
+  rowSeconds,
+  videoClock,
+  videoId,
+  videoOffset,
+  videoSecond,
+} from "../src/refvideo.ts";
 import { type SplitRow, splitTable } from "../src/splits.ts";
 
 const row: SplitRow = {
@@ -33,6 +44,39 @@ test("an in-game time is at itself plus the offset in the video, never before 0"
   assert.equal(videoSecond(96, 195), 291);
   assert.equal(videoSecond(96, 195, 5), 286);
   assert.equal(videoSecond(55, -60, 1), 0);
+});
+
+test("the video anchor shows the first fight start, or the first camp's spawn without one", () => {
+  assert.equal(anchorTime(58.5, "red"), 58.5);
+  assert.equal(anchorTime(null, "red"), 55);
+  assert.equal(anchorTime(undefined, "gromp"), 67);
+  assert.equal(anchorTime(null, undefined), 55);
+});
+
+test("the typed anchor's moment is where the first fight start opens, whatever it is later edited to", () => {
+  // The video shows the first hit at 4:13.5, in-game 0:58.5: 0:00 is at 3:15.
+  assert.equal(videoOffset(253.5, anchorTime(58.5, "red")), 195);
+  for (const start of [58.5, 60, 61.2]) {
+    const offset = videoOffset(253.5, anchorTime(start, "red"));
+    assert.equal(videoSecond(start, offset), 253.5);
+  }
+  // Without a fight start the anchor is the spawn: 4:10 at 0:55.
+  assert.equal(videoOffset(250, anchorTime(null, "red")), 195);
+});
+
+test("the anchor field names the moment to stop the video at", () => {
+  assert.equal(anchorLabel(58.5, "red", "レッド"), "最初のキャンプ（レッド）を殴り始めた場面（ゲーム内 0:58.5）が動画の");
+  assert.equal(
+    anchorLabel(null, "gromp", "グロンプ"),
+    "お手本に殴り始めがないので、最初のキャンプ（グロンプ）が出現した場面（ゲーム内 1:07.0）が動画の",
+  );
+});
+
+test("a typed fight start reads the way the Rust side parses it", () => {
+  assert.equal(parseClock(" 0:58.5 "), 58.5);
+  assert.equal(parseClock("58.5"), 58.5);
+  assert.equal(parseClock("1:02"), 62);
+  for (const text of ["", "任意", "1:75", "-3", "1:2:3"]) assert.equal(parseClock(text), null, text);
 });
 
 test("the reference's kill and fight start link a little before the moment", () => {

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
-import { embedUrl, videoClock, videoId } from "./refvideo.ts";
+import type { Camp } from "./splits.ts";
+import { anchorTime, embedUrl, videoClock, videoId, videoOffset } from "./refvideo.ts";
 
 // The reference's YouTube video, embedded next to the own recording in the
 // recording review. Any `[data-ref-video]` element in the window opens it at
@@ -8,12 +9,20 @@ import { embedUrl, videoClock, videoId } from "./refvideo.ts";
 // The player is driven by postMessage (the IFrame Player API's protocol),
 // which needs no YouTube script in the page.
 
-export type VideoReference = { id: string; name: string; video_url: string | null; video_offset: number | null };
+export type VideoReference = {
+  id: string;
+  name: string;
+  fight_starts: (number | null)[];
+  video_url: string | null;
+  video_anchor: number | null;
+};
 
 const ORIGIN = "https://www.youtube-nocookie.com";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let reference: VideoReference | null = null;
+/** The video second at the reference's in-game 0:00. */
+let offset: number | null = null;
 /** The video in the frame, and whether its player answers postMessage yet. */
 let loaded: string | null = null;
 let ready = false;
@@ -51,11 +60,16 @@ function close() {
   layoutVideos();
 }
 
-/** Follows the selected reference; a change of video closes the player. */
-export function setReference(next: VideoReference | null) {
-  const usable = next && videoId(next.video_url) && next.video_offset !== null ? next : null;
+/**
+ * Follows the selected reference, whose route starts at `firstCamp`; a change
+ * of video closes the player.
+ */
+export function setReference(next: VideoReference | null, firstCamp: Camp | undefined) {
+  const anchor = next && videoId(next.video_url) ? next.video_anchor : null;
+  const usable = anchor === null ? null : next;
   if (videoId(usable?.video_url) !== videoId(reference?.video_url)) close();
   reference = usable;
+  offset = anchor === null ? null : videoOffset(anchor, anchorTime(next?.fight_starts[0], firstCamp));
   $("ref-video-title").textContent = reference ? `お手本「${reference.name}」の動画` : "";
 }
 
@@ -71,7 +85,7 @@ async function openInBrowser(seconds: number) {
 
 /** The split table's option that links the reference's times to its video. */
 export function refVideoOption(): { offset: number } | null {
-  return reference?.video_offset == null ? null : { offset: reference.video_offset };
+  return offset === null ? null : { offset };
 }
 
 /** Shows the reference's video from video second `seconds`. */
