@@ -148,6 +148,20 @@ td.sub {
   width: 5em;
 }
 
+.fields fieldset {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+h3 {
+  font-size: 0.95rem;
+  margin: 16px 0 4px;
+}
+
 form > label {
   display: inline-block;
   margin: 8px 8px 0 0;

@@ -148,6 +148,25 @@ mod tests {
     }
 
     #[test]
+    fn loads_a_store_saved_before_reference_fight_starts() {
+        let dir = std::env::temp_dir().join(format!("jungle-clear-old-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.json");
+        fs::write(
+            &path,
+            r#"{"references":[{"id":"ref-1","route_id":"red-6","name":"お手本","kills":[80.0,95.5]}],
+                "selected_reference":"ref-1"}"#,
+        )
+        .unwrap();
+        let store = Store::load(&path);
+        let reference = store.active_reference("red-6").unwrap();
+        assert_eq!(reference.kills, [80.0, 95.5]);
+        assert!(reference.fight_starts.is_empty());
+        assert!(path.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn unreadable_file_is_moved_aside() {
         let dir = std::env::temp_dir().join(format!("jungle-clear-broken-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();

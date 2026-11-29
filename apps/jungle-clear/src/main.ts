@@ -4,7 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
 type Camp = "blue" | "gromp" | "wolves" | "raptors" | "red" | "krugs" | "scuttle";
 type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
-type Reference = { id: string; route_id: string; name: string; kills: number[] };
+type Reference = {
+  id: string;
+  route_id: string;
+  name: string;
+  kills: number[];
+  fight_starts: (number | null)[];
+};
 type SplitRow = {
   camp: Camp;
   kill: number | null;
@@ -19,7 +25,10 @@ type SplitRow = {
   segment_delta: number | null;
   total_delta: number | null;
   hit_delta: number | null;
+  travel_delta: number | null;
+  fight_delta: number | null;
 };
+type Mark = { kind: "attack_start" | "leave_start"; game_time: number };
 type TrialView = {
   id: number;
   route_id: string;
@@ -27,6 +36,7 @@ type TrialView = {
   kills: number[];
   hits: (number | null)[];
   status: "in_progress" | "completed" | "aborted";
+  marks: Mark[];
   rows: SplitRow[];
 };
 type Snapshot = {
@@ -98,6 +108,8 @@ function splitTable(rows: SplitRow[]): string {
         <td>${r.kill === null ? "" : clock(r.kill)}</td>
         <td class="primary">${delta(r.total_delta)}</td>
         <td class="sub">${delta(r.segment_delta)}</td>
+        <td class="sub">${refCell(r, r.travel_delta === null ? null : delta(r.travel_delta))}</td>
+        <td class="sub">${refCell(r, r.fight_delta === null ? null : delta(r.fight_delta))}</td>
         <td class="sub">${duration(r.segment)}</td>
         <td class="sub">${duration(r.travel)}</td>
         <td class="sub">${duration(r.fight)}</td>
@@ -113,10 +125,12 @@ function splitTable(rows: SplitRow[]): string {
       <th>撃破</th>
       <th class="primary" title="このキャンプを倒した時点で、お手本より何秒遅れているか（＋が遅れ）">累計差</th>
       <th title="この区間で累計差がいくら増えたか（＋なら遅れが広がった）">区間の増減</th>
+      <th title="移動がお手本より何秒長いか。移動差 + 戦闘差 = 区間の増減">移動差</th>
+      <th title="戦闘がお手本より何秒長いか。移動差 + 戦闘差 = 区間の増減">戦闘差</th>
       <th>区間</th>
       <th title="前の撃破（1 つ目はキャンプの出現）から、このキャンプで被弾し始めるまで（録画で殴り始めの印を打った試行は印まで）">移動</th>
       <th title="被弾し始めて（印があれば殴り始めて）から撃破まで。移動 + 戦闘 = 区間">戦闘</th>
-      <th title="被弾し始めた時点で、お手本より何秒遅れているか（＋が遅れ）">殴り始めの累計差</th>
+      <th title="殴り始めた（印がなければ被弾し始めた）時点で、お手本の殴り始めより何秒遅れているか（＋が遅れ）">殴り始めの累計差</th>
       <th>お手本区間</th>
       <th title="お手本の移動 / 戦闘">お手本 移動/戦闘</th>
     </tr></thead>
@@ -148,6 +162,19 @@ function setOptions(select: HTMLSelectElement, options: [string, string][], sele
     select.dataset.key = key;
   }
   select.value = selected;
+}
+
+/** Plain-text label of a completed trial for the "make it a reference" picker. */
+function trialLabel(t: TrialView): string {
+  const attacks = t.marks.filter((m) => m.kind === "attack_start").length;
+  const last = t.rows[t.rows.length - 1]?.total_delta;
+  return [
+    `最終撃破 ${clock(lastKill(t))}`,
+    last == null ? null : `総合差 ${last > 0 ? "+" : ""}${last.toFixed(1)}`,
+    `殴り始めの印 ${attacks}/${t.kills.length}`,
+  ]
+    .filter(Boolean)
+    .join(" ・ ");
 }
 
 let renderedRouteId: string | null = null;
@@ -187,6 +214,8 @@ function render(s: Snapshot) {
         segment_delta: null,
         total_delta: null,
         hit_delta: null,
+        travel_delta: null,
+        fight_delta: null,
       })),
   );
 
@@ -201,10 +230,27 @@ function render(s: Snapshot) {
         .join("")
     : `<p class="hint">まだ記録がない。</p>`;
 
+  const completed = s.history.filter((t) => t.status === "completed");
+  const fromTrial = $<HTMLSelectElement>("reference-trial");
+  setOptions(
+    fromTrial,
+    [
+      ["", "試行を選ぶ"],
+      ...completed.map((t): [string, string] => [String(t.id), trialLabel(t)]),
+    ],
+    completed.some((t) => String(t.id) === fromTrial.value) ? fromTrial.value : "",
+  );
+
   if (renderedRouteId !== s.route.id) {
     renderedRouteId = s.route.id;
     $("reference-fields").innerHTML = s.route.camps
-      .map((camp) => `<label>${CAMP_LABELS[camp]} <input name="time" placeholder="1:42.3" required /></label>`)
+      .map(
+        (camp) => `<fieldset>
+          <legend>${CAMP_LABELS[camp]}</legend>
+          <label>撃破 <input name="time" placeholder="1:42.3" required /></label>
+          <label>殴り始め <input name="start" placeholder="任意" /></label>
+        </fieldset>`,
+      )
       .join("");
   }
 }
@@ -251,8 +297,22 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   $("reference-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const times = [...$("reference-fields").querySelectorAll("input")].map((i) => i.value);
-    await call("save_reference", { name: $<HTMLInputElement>("reference-name").value, times });
+    const values = (name: string) =>
+      [...$("reference-fields").querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)].map((i) => i.value);
+    await call("save_reference", {
+      name: $<HTMLInputElement>("reference-name").value,
+      times: values("time"),
+      starts: values("start"),
+    });
+  });
+  $("reference-trial-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = $<HTMLSelectElement>("reference-trial").value;
+    if (!id) return;
+    await call("reference_from_trial", {
+      trialId: Number(id),
+      name: $<HTMLInputElement>("reference-trial-name").value,
+    });
   });
 
   $("route").addEventListener("change", (e) =>
