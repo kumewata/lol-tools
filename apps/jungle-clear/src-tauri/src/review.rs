@@ -16,6 +16,8 @@ use crate::recording::{self, Recording};
 pub const LEAD_BEFORE_KILL: f64 = 5.0;
 /// Seconds of video before the fight starts that a row click seeks to.
 pub const LEAD_BEFORE_FIGHT: f64 = 1.0;
+/// Seconds of video before the trial starts that choosing the trial seeks to.
+pub const LEAD_BEFORE_START: f64 = 1.0;
 const LIST_LEN: usize = 50;
 
 /// One camp of the review table. Times are in-game (since the trial began).
@@ -76,6 +78,47 @@ pub fn review_rows(camps: &[Camp], trial: &Trial, recording: Option<&Recording>)
         .collect()
 }
 
+/// Where a trial lies in its recording, in video seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct TrialSpan {
+    /// Where choosing the trial seeks to: a little before `start`, not below 0.
+    pub seek: f64,
+    /// The trial's start (game start or practice-tool reset).
+    pub start: f64,
+    /// Where the trial ends: the last kill of a completed trial, else the next
+    /// trial's start (the reset that aborted it) or, without one, the last kill.
+    /// `None` when that time is not in the recording.
+    pub end: Option<f64>,
+}
+
+/// Raw `gameTime` the trial after `trial` in `trials` (store order) started
+/// at, if it is in the same game: `gameTime` does not rewind on a reset.
+pub fn next_start(trials: &[Trial], trial: &Trial) -> Option<f64> {
+    let i = trials.iter().position(|t| t.id == trial.id)?;
+    trials
+        .get(i + 1)
+        .map(|t| t.started_at)
+        .filter(|&s| s > trial.started_at)
+}
+
+pub fn trial_span(
+    trial: &Trial,
+    next_start: Option<f64>,
+    recording: &Recording,
+) -> Option<TrialSpan> {
+    let start = recording.video_at(trial.started_at)?;
+    let last_kill = trial.kills.last().copied();
+    let end = match trial.status {
+        TrialStatus::Completed => last_kill,
+        _ => next_start.or(last_kill),
+    };
+    Some(TrialSpan {
+        seek: (start - LEAD_BEFORE_START).max(0.0),
+        start,
+        end: end.and_then(|t| recording.video_at(t)),
+    })
+}
+
 /// Recordings, read once and kept until the user asks to read them again.
 #[derive(Default)]
 pub struct ReviewState {
@@ -122,6 +165,7 @@ pub struct ReviewView {
     trial_id: u64,
     recording: Option<RecordingView>,
     rows: Vec<ReviewRow>,
+    span: Option<TrialSpan>,
     /// Where recordings were looked for, to explain a missing one.
     recordings_dir: Option<PathBuf>,
 }
@@ -196,6 +240,7 @@ fn with_trial(
     if trial != before {
         app.save();
     }
+    let next = next_start(&app.store.trials, &trial);
     let camps = app
         .store
         .route(&trial.route_id)
@@ -204,6 +249,7 @@ fn with_trial(
     Ok(ReviewView {
         trial_id,
         rows: review_rows(&camps, &trial, recording),
+        span: recording.and_then(|r| trial_span(&trial, next, r)),
         recording: recording.map(|r| RecordingView {
             id: r.id.clone(),
             video_path: r.video.clone(),
@@ -293,6 +339,56 @@ mod tests {
             duration_ms: 400_000,
             sync: vec![point(1.0), point(400.0)],
         }
+    }
+
+    #[test]
+    fn span_runs_from_the_start_to_the_end_or_the_next_start() {
+        let rec = recording();
+        // Completed: from the start (100 raw, 99.3 video) to the last kill.
+        let done = trial(Vec::new());
+        let span = trial_span(&done, Some(250.0), &rec).unwrap();
+        assert!((span.start - 99.3).abs() < 1e-9);
+        assert!((span.seek - 98.3).abs() < 1e-9);
+        assert!(close(span.end, 199.3));
+
+        // Aborted by a reset: up to the next trial's start.
+        let aborted = Trial {
+            status: TrialStatus::Aborted,
+            ..trial(Vec::new())
+        };
+        assert!(close(
+            trial_span(&aborted, Some(250.0), &rec).unwrap().end,
+            249.3
+        ));
+        assert!(close(trial_span(&aborted, None, &rec).unwrap().end, 199.3));
+
+        // Never seeks before the video's start.
+        let early = Trial {
+            started_at: 1.2,
+            ..trial(Vec::new())
+        };
+        assert_eq!(trial_span(&early, None, &rec).unwrap().seek, 0.0);
+        // A start outside the recording gives no span; an end outside it no end.
+        let outside = Trial {
+            started_at: 500.0,
+            ..trial(Vec::new())
+        };
+        assert_eq!(trial_span(&outside, None, &rec), None);
+        assert_eq!(trial_span(&aborted, Some(900.0), &rec).unwrap().end, None);
+    }
+
+    #[test]
+    fn next_start_is_the_following_trial_of_the_same_game() {
+        let t = |id, started_at| Trial {
+            id,
+            started_at,
+            ..trial(Vec::new())
+        };
+        let trials = [t(1, 100.0), t(2, 260.0), t(3, 5.0)];
+        assert_eq!(next_start(&trials, &trials[0]), Some(260.0));
+        // The next trial began at a lower gameTime, so it is another game.
+        assert_eq!(next_start(&trials, &trials[1]), None);
+        assert_eq!(next_start(&trials, &trials[2]), None);
     }
 
     fn close(a: Option<f64>, b: f64) -> bool {
