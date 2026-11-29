@@ -276,7 +276,7 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
           ? cell(r.actual_travel === null ? null : duration(r.actual_travel), [previous.leave === null && "previous_leave", ownGap])
           : cell(null, ["first"]);
       return `<tr${options.rowAttrs ? ` ${options.rowAttrs(r)}` : ""}${i === options.loss?.index ? " data-worst" : ""}>
-        <td>${CAMP_LABELS[r.camp]}</td>
+        <td class="camp">${CAMP_LABELS[r.camp]}</td>
         <td class="group-start">${reached ? clock(r.kill) : ""}</td>
         <td class="sub">${ref ? clock(r.ref_kill) : ""}</td>
         <td class="primary">${delta(r.total_delta)}</td>
@@ -304,7 +304,7 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
       : "";
   return `${breakdownLine(rows, options.breakdown)}${lossLine(rows, options)}${noRefStarts}<div class="table-scroll"><table>
     <thead><tr>
-      <th rowspan="2">キャンプ</th>
+      <th rowspan="2" class="camp">キャンプ</th>
       <th colspan="3" class="group group-start">撃破</th>
       <th colspan="3" class="group group-start">殴り始め</th>
       <th class="group group-start">離脱開始</th>
