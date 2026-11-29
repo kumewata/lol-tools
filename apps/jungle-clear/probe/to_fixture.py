@@ -2,8 +2,10 @@
 
 Keeps only what `tracker::Sample` reads, one poll per line:
 
-    gameTime,currentGold,level,creepScore
+    gameTime,currentGold,level,creepScore[,currentHealth,maxHealth]
 
+The two health columns are written when the log has them (probes from the
+health-logging version on); the tracker reads a 4-column line as no health.
 A failed poll becomes a line with a single `-`. Everything else (wall clock,
 champion, events, latency) is dropped, so no player names reach the fixture.
 
@@ -25,10 +27,13 @@ def convert(lines: list[str]) -> list[str]:
         if "error" in row or row.get("gameTime") is None:
             out.append("-")
             continue
-        out.append(
+        fields = (
             f"{row['gameTime']:.2f},{row['currentGold']:.2f},"
             f"{int(row['level'])},{int(row['creepScore'])}"
         )
+        if row.get("currentHealth") is not None and row.get("maxHealth") is not None:
+            fields += f",{row['currentHealth']:.2f},{row['maxHealth']:.2f}"
+        out.append(fields)
     return out
 
 

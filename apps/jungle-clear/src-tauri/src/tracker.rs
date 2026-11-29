@@ -14,6 +14,13 @@
 //! ends when `gameTime` goes back, when level or CS drops, or when gold jumps to
 //! the starting 500 at level 1 with no CS (a reset before the first kill, or the
 //! game handing out starting gold).
+//!
+//! The first attack on a camp is not in the API, so the time the champion
+//! starts taking damage stands in for it: the hit of camp `i` is the first
+//! sample after kill `i - 1` (or after the trial began) whose health went down.
+//! A level-up raises current and max health together, so the rise in max health
+//! is taken off before looking for a drop; regeneration only adds health and
+//! never counts.
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +35,14 @@ pub struct Sample {
     pub gold: f64,
     pub level: u32,
     pub creep_score: u32,
+    /// `None` when the API (or an old fixture) gives no health.
+    pub health: Option<Health>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Health {
+    pub current: f64,
+    pub max: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -45,6 +60,9 @@ pub struct DetectConfig {
     pub max_camp_gap: f64,
     /// `gameTime` must drop by more than this to count as a new game.
     pub reset_tolerance: f64,
+    /// Health lost between two samples (after taking off a level-up's rise)
+    /// that counts as taking damage.
+    pub min_health_drop: f64,
 }
 
 impl Default for DetectConfig {
@@ -56,6 +74,7 @@ impl Default for DetectConfig {
             camp_gold: 60.0,
             max_camp_gap: 10.0,
             reset_tolerance: 1.0,
+            min_health_drop: 0.5,
         }
     }
 }
@@ -76,6 +95,11 @@ pub struct Tracker {
     prev: Option<Sample>,
     current: Option<Trial>,
     pending: Option<Cluster>,
+    /// First health drop since the last kill (or the trial start).
+    first_hit: Option<f64>,
+    /// First health drop after `pending`'s latest jump: when that cluster
+    /// becomes a kill, this is where the next camp's hit starts.
+    hit_after_pending: Option<f64>,
 }
 
 impl Tracker {
@@ -88,6 +112,8 @@ impl Tracker {
             prev: None,
             current: None,
             pending: None,
+            first_hit: None,
+            hit_after_pending: None,
         }
     }
 
@@ -112,6 +138,10 @@ impl Tracker {
                         last: s.game_time,
                         gold,
                     });
+                    self.hit_after_pending = None;
+                }
+                if self.took_damage(&p, &s) && self.accepting() {
+                    self.record_hit(s.game_time);
                 }
             }
             None => self.start(s.game_time),
@@ -126,6 +156,23 @@ impl Tracker {
         }
         self.prev = Some(s);
         closed
+    }
+
+    fn took_damage(&self, p: &Sample, s: &Sample) -> bool {
+        let (Some(a), Some(b)) = (p.health, s.health) else {
+            return false;
+        };
+        let level_up = (b.max - a.max).max(0.0);
+        a.current + level_up - b.current >= self.cfg.min_health_drop
+    }
+
+    fn record_hit(&mut self, t: f64) {
+        self.first_hit.get_or_insert(t);
+        // A drop in the same sample as the latest jump may still be the dying
+        // camp, so only a later one starts the next camp.
+        if self.pending.is_some_and(|c| t > c.last) {
+            self.hit_after_pending.get_or_insert(t);
+        }
     }
 
     fn is_reset(&self, p: &Sample, s: &Sample) -> bool {
@@ -171,10 +218,15 @@ impl Tracker {
     /// Removes the last kill (or the uncommitted jumps), for a false detection.
     pub fn undo(&mut self) {
         if self.pending.take().is_some() {
+            self.hit_after_pending = None;
             return;
         }
         if let Some(trial) = self.current.as_mut() {
-            trial.kills.pop();
+            if trial.kills.pop().is_some() {
+                // The camp is not cleared after all, so its hit is the current one again.
+                let hit = trial.hits.pop().flatten();
+                self.first_hit = hit.or(self.first_hit);
+            }
             trial.status = TrialStatus::InProgress;
         }
     }
@@ -187,11 +239,14 @@ impl Tracker {
 
     fn start(&mut self, game_time: f64) {
         self.pending = None;
+        self.first_hit = None;
+        self.hit_after_pending = None;
         self.current = Some(Trial {
             id: self.next_id,
             route_id: self.route_id.clone(),
             started_at: game_time,
             kills: Vec::new(),
+            hits: Vec::new(),
             status: TrialStatus::InProgress,
         });
         self.next_id += 1;
@@ -199,7 +254,11 @@ impl Tracker {
 
     fn push_kill(&mut self, t: f64) {
         self.pending = None;
+        // A first drop after `t` came after this camp's last jump, so it is the next camp's.
+        let hit = self.first_hit.filter(|&h| h <= t);
+        self.first_hit = self.hit_after_pending.take().filter(|&h| h > t);
         if let Some(trial) = self.current.as_mut() {
+            trial.hits.push(hit);
             trial.kills.push(t);
             if trial.kills.len() >= self.camp_count {
                 trial.status = TrialStatus::Completed;
@@ -228,6 +287,7 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::builtin_routes;
 
     fn s(game_time: f64, gold: f64, level: u32, creep_score: u32) -> Sample {
         Sample {
@@ -235,6 +295,14 @@ mod tests {
             gold,
             level,
             creep_score,
+            health: None,
+        }
+    }
+
+    fn hp(sample: Sample, current: f64, max: f64) -> Sample {
+        Sample {
+            health: Some(Health { current, max }),
+            ..sample
         }
     }
 
@@ -447,12 +515,16 @@ mod tests {
             }
             failures = 0;
             let f: Vec<&str> = line.split(',').collect();
-            trials.extend(t.feed(s(
+            let mut sample = s(
                 f[0].parse().unwrap(),
                 f[1].parse().unwrap(),
                 f[2].parse().unwrap(),
                 f[3].parse().unwrap(),
-            )));
+            );
+            if f.len() == 6 {
+                sample = hp(sample, f[4].parse().unwrap(), f[5].parse().unwrap());
+            }
+            trials.extend(t.feed(sample));
         }
         trials.extend(t.current().cloned().filter(|t| !t.kills.is_empty()));
         trials
@@ -489,6 +561,8 @@ mod tests {
             relative(&trials[1]),
             vec![78.4, 101.0, 122.8, 145.1, 163.7, 181.2]
         );
+        // This log has no health, so no camp gets a hit.
+        assert!(trials.iter().all(|t| t.hits == vec![None; 6]));
     }
 
     /// The previous game's tail, a new game with a 30 s skip, then a reset
@@ -501,5 +575,145 @@ mod tests {
         assert_eq!(trial.status, TrialStatus::Aborted);
         assert_eq!(trial.started_at, 0.21);
         assert_eq!(relative(trial), vec![100.5, 126.1, 149.7]);
+    }
+
+    /// Hit times in seconds since the trial began, to 0.1 s.
+    fn relative_hits(trial: &Trial) -> Vec<Option<f64>> {
+        trial
+            .hits
+            .iter()
+            .map(|h| h.map(|h| ((h - trial.started_at) * 10.0).round() / 10.0))
+            .collect()
+    }
+
+    /// Feeds samples every 0.25 s with constant gold and health.
+    fn idle_hp(t: &mut Tracker, from: f64, to: f64, gold: f64, health: f64, max: f64) {
+        let mut g = from;
+        while g <= to {
+            t.feed(hp(s(g, gold, 1, 0), health, max));
+            g += 0.25;
+        }
+    }
+
+    #[test]
+    fn hit_is_the_first_drop_after_the_previous_kill() {
+        let mut t = tracker(2);
+        idle_hp(&mut t, 50.0, 55.0, 300.0, 700.0, 700.0);
+        t.feed(hp(s(55.25, 300.0, 1, 0), 702.0, 700.0)); // regeneration
+        idle_hp(&mut t, 55.5, 56.0, 300.0, 702.0, 700.0);
+        t.feed(hp(s(56.25, 300.0, 1, 0), 670.0, 700.0)); // first hit
+        t.feed(hp(s(56.5, 300.0, 1, 0), 640.0, 700.0));
+        idle_hp(&mut t, 56.75, 70.0, 300.0, 640.0, 700.0);
+        t.feed(hp(s(70.25, 390.0, 1, 0), 640.0, 700.0)); // kill
+        idle_hp(&mut t, 70.5, 75.0, 390.0, 640.0, 700.0);
+        t.feed(hp(s(75.25, 390.0, 1, 0), 630.0, 700.0)); // next camp
+        idle_hp(&mut t, 75.5, 80.0, 390.0, 630.0, 700.0);
+        t.feed(hp(s(80.25, 480.0, 1, 0), 630.0, 700.0));
+        idle_hp(&mut t, 80.5, 85.0, 480.0, 630.0, 700.0);
+        let trial = t.current().unwrap();
+        assert_eq!(trial.kills, vec![70.25, 80.25]);
+        assert_eq!(trial.hits, vec![Some(56.25), Some(75.25)]);
+    }
+
+    #[test]
+    fn level_up_is_not_a_heal_that_hides_damage() {
+        let mut t = tracker(1);
+        idle_hp(&mut t, 50.0, 55.0, 300.0, 500.0, 700.0);
+        // Level-up alone: both rise by 80.
+        t.feed(hp(s(55.25, 300.0, 1, 0), 580.0, 780.0));
+        idle_hp(&mut t, 55.5, 56.0, 300.0, 580.0, 780.0);
+        assert_eq!(t.first_hit, None);
+        // Level-up while taking 30 damage: health rises by only 50.
+        t.feed(hp(s(56.25, 300.0, 1, 0), 630.0, 860.0));
+        assert_eq!(t.first_hit, Some(56.25));
+    }
+
+    #[test]
+    fn drop_after_the_last_jump_belongs_to_the_next_camp() {
+        let mut t = tracker(2);
+        idle_hp(&mut t, 50.0, 55.0, 300.0, 700.0, 700.0);
+        t.feed(hp(s(55.25, 300.0, 1, 0), 680.0, 700.0));
+        idle_hp(&mut t, 55.5, 60.0, 300.0, 680.0, 700.0);
+        // The kill's jump comes with a drop in the same sample; the next camp
+        // hits before the cluster is committed.
+        t.feed(hp(s(60.25, 390.0, 1, 0), 675.0, 700.0));
+        t.feed(hp(s(60.5, 390.0, 1, 0), 675.0, 700.0));
+        t.feed(hp(s(60.75, 390.0, 1, 0), 650.0, 700.0));
+        idle_hp(&mut t, 61.0, 63.0, 390.0, 650.0, 700.0);
+        assert_eq!(t.current().unwrap().kills, vec![60.25]);
+        assert_eq!(t.current().unwrap().hits, vec![Some(55.25)]);
+        assert_eq!(t.first_hit, Some(60.75));
+    }
+
+    #[test]
+    fn undo_gives_the_camp_its_hit_back() {
+        let mut t = tracker(2);
+        idle_hp(&mut t, 50.0, 55.0, 300.0, 700.0, 700.0);
+        t.feed(hp(s(55.25, 300.0, 1, 0), 680.0, 700.0));
+        idle_hp(&mut t, 55.5, 60.0, 300.0, 680.0, 700.0);
+        t.manual_split();
+        assert_eq!(t.current().unwrap().hits, vec![Some(55.25)]);
+        t.undo();
+        assert!(t.current().unwrap().hits.is_empty());
+        t.manual_split();
+        assert_eq!(t.current().unwrap().hits, vec![Some(55.25)]);
+    }
+
+    /// Talon, blue → gromp → wolves → raptors → red → krugs with health:
+    /// full clear, a reset after blue and part of the next camps, full clear.
+    #[test]
+    fn probe_run_hp1_hits_every_camp() {
+        let trials = replay(include_str!("../fixtures/probe-run-hp1.csv"), 6);
+        let full: Vec<&Trial> = trials
+            .iter()
+            .filter(|t| t.status == TrialStatus::Completed)
+            .collect();
+        assert_eq!(full.len(), 2, "{trials:?}");
+        assert_eq!(trials[1].status, TrialStatus::Aborted);
+        assert_eq!(
+            relative(full[0]),
+            vec![78.8, 99.1, 121.5, 143.3, 165.4, 182.4]
+        );
+        assert_eq!(
+            relative_hits(full[0]),
+            [56.0, 81.1, 103.9, 127.5, 146.3, 166.6].map(Some)
+        );
+        assert_eq!(
+            relative(full[1]),
+            vec![79.6, 130.6, 150.1, 175.4, 203.3, 214.8]
+        );
+        assert_eq!(
+            relative_hits(full[1]),
+            [57.1, 80.6, 134.3, 158.4, 175.7, 203.8].map(Some)
+        );
+        for trial in full {
+            let mut previous = trial.started_at;
+            for (kill, hit) in trial.kills.iter().zip(&trial.hits) {
+                let hit = hit.unwrap();
+                assert!(previous < hit && hit <= *kill, "{trial:?}");
+                previous = *kill;
+            }
+            // Gromp and krugs stand next to blue and red, so they are already
+            // hitting back: the hit comes within one of their attacks.
+            for i in [1, 5] {
+                let travel = trial.hits[i].unwrap() - trial.kills[i - 1];
+                assert!(travel < 2.5, "camp {i}: {travel}");
+            }
+            let kills: Vec<f64> = trial.kills.iter().map(|k| k - trial.started_at).collect();
+            let hits: Vec<Option<f64>> = trial
+                .hits
+                .iter()
+                .map(|h| h.map(|h| h - trial.started_at))
+                .collect();
+            let own = crate::compare::Times {
+                kills: &kills,
+                hits: &hits,
+            };
+            for row in crate::compare::split_rows(&builtin_routes()[1].camps, own, None) {
+                let (travel, fight) = (row.travel.unwrap(), row.fight.unwrap());
+                assert!(travel >= 0.0 && fight > 0.0, "{row:?}");
+                assert!((travel + fight - row.segment.unwrap()).abs() < 1e-9);
+            }
+        }
     }
 }
