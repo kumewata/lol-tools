@@ -81,27 +81,38 @@ function splitTable(rows: SplitRow[]): string {
       (r) => `<tr>
         <td>${CAMP_LABELS[r.camp]}</td>
         <td>${r.kill === null ? "" : clock(r.kill)}</td>
-        <td>${duration(r.segment)}</td>
-        <td>${duration(r.ref_segment)}</td>
-        <td>${delta(r.segment_delta)}</td>
-        <td>${delta(r.total_delta)}</td>
+        <td class="primary">${delta(r.total_delta)}</td>
+        <td class="sub">${delta(r.segment_delta)}</td>
+        <td class="sub">${duration(r.segment)}</td>
+        <td class="sub">${duration(r.ref_segment)}</td>
       </tr>`,
     )
     .join("");
   return `<table>
-    <thead><tr><th>キャンプ</th><th>撃破</th><th>区間</th><th>お手本区間</th><th>区間差</th><th>累計差</th></tr></thead>
+    <thead><tr>
+      <th>キャンプ</th>
+      <th>撃破</th>
+      <th class="primary" title="このキャンプを倒した時点で、お手本より何秒遅れているか（＋が遅れ）">累計差</th>
+      <th title="この区間で累計差がいくら増えたか（＋なら遅れが広がった）">区間の増減</th>
+      <th>区間</th>
+      <th>お手本区間</th>
+    </tr></thead>
     <tbody>${body}</tbody>
   </table>`;
+}
+
+/** The latest cumulative delta; at the route's last camp it is the overall time difference. */
+function deltaSummary(trial: TrialView): string {
+  let i = trial.rows.length - 1;
+  while (i >= 0 && trial.rows[i].total_delta === null) i--;
+  if (i < 0) return "";
+  const label = i === trial.rows.length - 1 ? "総合差" : `${CAMP_LABELS[trial.rows[i].camp]}まで`;
+  return `${label} ${delta(trial.rows[i].total_delta)}`;
 }
 
 function lastKill(trial: TrialView): number | null {
   const done = trial.rows.filter((r) => r.kill !== null);
   return done.length ? done[done.length - 1].kill : null;
-}
-
-function lastDelta(trial: TrialView): number | null {
-  const done = trial.rows.filter((r) => r.total_delta !== null);
-  return done.length ? done[done.length - 1].total_delta : null;
 }
 
 /** Replaces a select's options only when they change, so an open dropdown stays open. */
@@ -134,8 +145,8 @@ function render(s: Snapshot) {
   $<HTMLButtonElement>("delete-reference").disabled = s.reference_id === null;
 
   const current = s.current;
-  $("trial-title").textContent = current
-    ? `現在の試行（${STATUS_LABELS[current.status]}、${current.kills.length}/${s.route.camps.length}）`
+  $("trial-title").innerHTML = current
+    ? `現在の試行（${STATUS_LABELS[current.status]}、${current.kills.length}/${s.route.camps.length}） ${deltaSummary(current)}`
     : "現在の試行";
   $("current").innerHTML = splitTable(
     current?.rows ??
@@ -154,7 +165,7 @@ function render(s: Snapshot) {
     ? s.history
         .map(
           (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
-            <summary>${STATUS_LABELS[t.status]} ・ ${t.kills.length}キャンプ ・ 最終撃破 ${clock(lastKill(t))} ${delta(lastDelta(t))}</summary>
+            <summary>${[STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t)].filter(Boolean).join(" ・ ")}</summary>
             ${splitTable(t.rows)}
           </details>`,
         )
