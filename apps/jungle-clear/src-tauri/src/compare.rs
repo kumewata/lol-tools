@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::model::Camp;
+use crate::model::{Camp, Reference, Trial};
 
 /// One line of the split table.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -119,6 +119,23 @@ pub fn split_rows(camps: &[Camp], own: Times, reference: Option<Times>) -> Vec<S
             }
         })
         .collect()
+}
+
+/// The split table of a trial against `reference`, on the in-game clock.
+/// Attack-start marks set on the recording take the place of hits.
+pub fn trial_rows(camps: &[Camp], trial: &Trial, reference: Option<&Reference>) -> Vec<SplitRow> {
+    let rel = |t: f64| t - trial.started_at;
+    let kills: Vec<f64> = trial.kills.iter().map(|&k| rel(k)).collect();
+    let hits: Vec<Option<f64>> = trial.fight_starts().iter().map(|h| h.map(rel)).collect();
+    let own = Times {
+        kills: &kills,
+        hits: &hits,
+    };
+    let reference = reference.map(|r| Times {
+        kills: &r.kills,
+        hits: &r.fight_starts,
+    });
+    split_rows(camps, own, reference)
 }
 
 #[cfg(test)]

@@ -1,8 +1,18 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+import {
+  type ExtraColumn,
+  type SplitRow,
+  type Status,
+  STATUS_LABELS,
+  clock as fullClock,
+  deltaSummary,
+  escapeHtml,
+  splitTable,
+} from "./splits";
 
 // Reviewing a trial on the LoL Guide recording. Mirrors src-tauri/src/review.rs.
-type Camp = "blue" | "gromp" | "wolves" | "raptors" | "red" | "krugs" | "scuttle";
-type Status = "in_progress" | "completed" | "aborted";
 type MarkKind = "attack_start" | "leave_start";
 type TrialSummary = {
   id: number;
@@ -12,15 +22,12 @@ type TrialSummary = {
   camps: number;
   last_kill: number | null;
 };
-type ReviewRow = {
-  camp: Camp;
-  kill: number | null;
+// The trial history's split row plus what the recording adds.
+type ReviewRow = SplitRow & {
   seek: number | null;
-  hit: number | null;
+  detected_hit: number | null;
   attack_start: number | null;
   leave_start: number | null;
-  travel: number | null;
-  fight: number | null;
 };
 // Video seconds. `end` is null when the trial's end is not in the recording.
 type TrialSpan = { seek: number; start: number; end: number | null };
@@ -29,37 +36,39 @@ type ReviewView = {
   recording: { id: string; video_path: string; started_at_ms: number } | null;
   rows: ReviewRow[];
   span: TrialSpan | null;
+  reference_name: string | null;
   recordings_dir: string | null;
 };
 
-const CAMP_LABELS: Record<Camp, string> = {
-  blue: "青バフ",
-  gromp: "グロンプ",
-  wolves: "ウルフ",
-  raptors: "ラプター",
-  red: "赤バフ",
-  krugs: "クルーグ",
-  scuttle: "スカトル",
-};
-const STATUS_LABELS: Record<Status, string> = {
-  in_progress: "計測中",
-  completed: "完走",
-  aborted: "中断",
-};
 const KEYS: Record<string, MarkKind> = { a: "attack_start", d: "leave_start" };
 const SEEK_STEP = 2;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 function clock(seconds: number | null): string {
-  if (seconds === null) return "";
-  const m = Math.floor(seconds / 60);
-  const s = (seconds - m * 60).toFixed(1).padStart(4, "0");
-  return `${m}:${s}`;
+  return seconds === null ? "" : fullClock(seconds);
 }
 
-function duration(seconds: number | null): string {
-  return seconds === null ? "" : `${seconds.toFixed(1)}秒`;
+// The recording-only columns, after the split table's own.
+const MARK_COLUMNS: ExtraColumn<ReviewRow>[] = [
+  {
+    head: `<th title="体力が下がり始めた時刻（自動検知）">被弾開始</th>`,
+    cell: (r) => `<td class="sub">${clock(r.detected_hit)}</td>`,
+  },
+  {
+    head: `<th title="A キーで打った印。あれば被弾開始の代わりに移動・戦闘に使う">殴り始め</th>`,
+    cell: (r) => `<td>${clock(r.attack_start)}</td>`,
+  },
+  {
+    head: `<th title="D キーで打った印。前のキャンプを離れ始めた時刻">離脱開始</th>`,
+    cell: (r) => `<td class="sub">${clock(r.leave_start)}</td>`,
+  },
+];
+
+function rowAttrs(r: ReviewRow): string {
+  return r.seek === null
+    ? ""
+    : `class="seekable" data-seek="${r.seek}" title="被弾開始（印があれば殴り始め）の少し前か、撃破の 5 秒前から再生"`;
 }
 
 let view: ReviewView | null = null;
@@ -90,29 +99,14 @@ function render(v: ReviewView) {
   }
   video.hidden = !v.recording;
   renderSpan();
-  $("review-rows").innerHTML = `<table>
-    <thead><tr>
-      <th>キャンプ</th><th>撃破</th>
-      <th title="体力が下がり始めた時刻（自動検知）">被弾開始</th>
-      <th title="A キーで打った印。あれば被弾開始の代わりに移動・戦闘に使う">殴り始め</th>
-      <th title="前の撃破から殴り始め（印がなければ被弾開始）まで">移動</th>
-      <th title="殴り始め（印がなければ被弾開始）から撃破まで">戦闘</th>
-      <th title="D キーで打った印。前のキャンプを離れ始めた時刻">離脱開始</th>
-    </tr></thead>
-    <tbody>${v.rows
-      .map(
-        (r) => `<tr${r.seek === null ? "" : ` class="seekable" data-seek="${r.seek}" title="被弾開始（印があれば殴り始め）の少し前か、撃破の 5 秒前から再生"`}>
-          <td>${CAMP_LABELS[r.camp]}</td>
-          <td>${clock(r.kill)}</td>
-          <td class="sub">${clock(r.hit)}</td>
-          <td>${clock(r.attack_start)}</td>
-          <td>${duration(r.travel)}</td>
-          <td>${duration(r.fight)}</td>
-          <td class="sub">${clock(r.leave_start)}</td>
-        </tr>`,
-      )
-      .join("")}</tbody>
-  </table>`;
+  const summary = [
+    v.reference_name === null ? "お手本なし" : `お手本「${escapeHtml(v.reference_name)}」と比べる`,
+    deltaSummary(v.rows),
+  ]
+    .filter(Boolean)
+    .join(" ・ ");
+  $("review-rows").innerHTML =
+    `<p class="hint">${summary}</p>` + splitTable(v.rows, { extra: MARK_COLUMNS, rowAttrs });
 }
 
 // Shows where the trial lies on the video and whether playback is inside it.
@@ -213,8 +207,27 @@ function seek(seconds: number) {
   void video.play().catch(() => {});
 }
 
+/** Opens a trial from elsewhere in the window (the trial history's "録画で見る"). */
+async function openFromHistory(trialId: number) {
+  const select = $<HTMLSelectElement>("review-trial");
+  if (![...select.options].some((o) => o.value === String(trialId))) await loadTrials();
+  select.value = String(trialId);
+  $("review").scrollIntoView({ behavior: "smooth", block: "start" });
+  await open(trialId, false, true);
+}
+
+// The split columns compare against the selected reference, so follow its changes.
+let referencesKey: string | null = null;
+function onSnapshot(s: { references: unknown; reference_id: string | null }) {
+  const key = JSON.stringify([s.references, s.reference_id]);
+  if (referencesKey !== null && key !== referencesKey && view) void open(view.trial_id);
+  referencesKey = key;
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   void loadTrials();
+  window.addEventListener("review-trial", (e) => void openFromHistory((e as CustomEvent<number>).detail));
+  void listen<{ references: unknown; reference_id: string | null }>("snapshot", (e) => onSnapshot(e.payload));
   $("review-refresh").addEventListener("click", async () => {
     await loadTrials();
     if (view) await open(view.trial_id, true);

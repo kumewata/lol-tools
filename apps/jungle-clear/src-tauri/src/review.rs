@@ -8,8 +8,8 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::compare::{Times, split_rows};
-use crate::model::{Camp, Mark, MarkKind, Trial, TrialStatus};
+use crate::compare::{SplitRow, trial_rows};
+use crate::model::{Camp, Mark, MarkKind, Reference, Trial, TrialStatus};
 use crate::recording::{self, Recording};
 
 /// Seconds of video before a kill that a row click seeks to.
@@ -20,40 +20,34 @@ pub const LEAD_BEFORE_FIGHT: f64 = 1.0;
 pub const LEAD_BEFORE_START: f64 = 1.0;
 const LIST_LEN: usize = 50;
 
-/// One camp of the review table. Times are in-game (since the trial began).
+/// One camp of the review table: the split-table row (the same one the
+/// trial history shows) plus what the recording adds. Times are in-game
+/// (since the trial began).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ReviewRow {
-    pub camp: Camp,
-    pub kill: Option<f64>,
+    #[serde(flatten)]
+    pub split: SplitRow,
     /// Video seconds a click on the row seeks to.
     pub seek: Option<f64>,
-    /// Detected start of taking damage.
-    pub hit: Option<f64>,
+    /// Detected start of taking damage (`split.hit` is the attack-start mark
+    /// when there is one).
+    pub detected_hit: Option<f64>,
     pub attack_start: Option<f64>,
     pub leave_start: Option<f64>,
-    /// From the previous kill to the fight start (the attack-start mark, else the hit).
-    pub travel: Option<f64>,
-    pub fight: Option<f64>,
 }
 
-pub fn review_rows(camps: &[Camp], trial: &Trial, recording: Option<&Recording>) -> Vec<ReviewRow> {
+pub fn review_rows(
+    camps: &[Camp],
+    trial: &Trial,
+    reference: Option<&Reference>,
+    recording: Option<&Recording>,
+) -> Vec<ReviewRow> {
     let rel = |t: f64| t - trial.started_at;
-    let kills: Vec<f64> = trial.kills.iter().map(|&k| rel(k)).collect();
     let starts = trial.fight_starts();
-    let rel_starts: Vec<Option<f64>> = starts.iter().map(|s| s.map(rel)).collect();
-    let splits = split_rows(
-        camps,
-        Times {
-            kills: &kills,
-            hits: &rel_starts,
-        },
-        None,
-    );
-    camps
-        .iter()
-        .zip(splits)
+    trial_rows(camps, trial, reference)
+        .into_iter()
         .enumerate()
-        .map(|(i, (&camp, split))| {
+        .map(|(i, split)| {
             let kill = trial.kills.get(i).copied();
             let start = starts.get(i).copied().flatten();
             // Seek a little before the fight, or a few seconds before the kill.
@@ -65,14 +59,11 @@ pub fn review_rows(camps: &[Camp], trial: &Trial, recording: Option<&Recording>)
             .flatten()
             .reduce(f64::min);
             ReviewRow {
-                camp,
-                kill: split.kill,
+                split,
                 seek: recording.zip(from).and_then(|(r, t)| r.video_at(t)),
-                hit: trial.hits.get(i).copied().flatten().map(rel),
+                detected_hit: trial.hits.get(i).copied().flatten().map(rel),
                 attack_start: trial.mark(MarkKind::AttackStart, i).map(rel),
                 leave_start: trial.mark(MarkKind::LeaveStart, i).map(rel),
-                travel: split.travel,
-                fight: split.fight,
             }
         })
         .collect()
@@ -166,6 +157,9 @@ pub struct ReviewView {
     recording: Option<RecordingView>,
     rows: Vec<ReviewRow>,
     span: Option<TrialSpan>,
+    /// The reference the rows are compared against: the one selected for the
+    /// trial's route, as in the trial history.
+    reference_name: Option<String>,
     /// Where recordings were looked for, to explain a missing one.
     recordings_dir: Option<PathBuf>,
 }
@@ -246,9 +240,11 @@ fn with_trial(
         .route(&trial.route_id)
         .map(|r| r.camps)
         .unwrap_or_default();
+    let reference = app.store.active_reference(&trial.route_id);
     Ok(ReviewView {
         trial_id,
-        rows: review_rows(&camps, &trial, recording),
+        rows: review_rows(&camps, &trial, reference, recording),
+        reference_name: reference.map(|r| r.name.clone()),
         span: recording.and_then(|r| trial_span(&trial, next, r)),
         recording: recording.map(|r| RecordingView {
             id: r.id.clone(),
@@ -398,20 +394,23 @@ mod tests {
     #[test]
     fn rows_use_marks_before_hits_and_seek_before_the_fight() {
         let camps = [Camp::Blue, Camp::Gromp, Camp::Wolves];
-        let plain = review_rows(&camps, &trial(Vec::new()), Some(&recording()));
-        assert!(close(plain[0].kill, 80.0));
-        assert!(close(plain[0].hit, 57.0));
+        let plain = review_rows(&camps, &trial(Vec::new()), None, Some(&recording()));
+        assert!(close(plain[0].split.kill, 80.0));
+        assert!(close(plain[0].detected_hit, 57.0));
         // Blue spawns at 0:55, so travel is 2 s and the fight 23 s.
-        assert!(close(plain[0].travel, 2.0));
-        assert!(close(plain[0].fight, 23.0));
+        assert!(close(plain[0].split.travel, 2.0));
+        assert!(close(plain[0].split.fight, 23.0));
         // One second before the hit at 157 (raw), in video time.
         assert!(close(plain[0].seek, 155.3));
         // No hit: five seconds before the kill at 200.
         assert!(close(plain[1].seek, 194.3));
-        assert_eq!(plain[1].travel, None);
-        assert_eq!(plain[2].kill, None);
+        assert_eq!(plain[1].split.travel, None);
+        assert_eq!(plain[2].split.kill, None);
         assert_eq!(plain[2].seek, None);
-        assert_eq!(review_rows(&camps, &trial(Vec::new()), None)[0].seek, None);
+        assert_eq!(
+            review_rows(&camps, &trial(Vec::new()), None, None)[0].seek,
+            None
+        );
 
         let marked = trial(vec![
             Mark {
@@ -427,14 +426,37 @@ mod tests {
                 game_time: 185.0,
             },
         ]);
-        let rows = review_rows(&camps, &marked, Some(&recording()));
+        let rows = review_rows(&camps, &marked, None, Some(&recording()));
         assert!(close(rows[0].attack_start, 56.0));
-        assert!(close(rows[0].hit, 57.0));
-        assert!(close(rows[0].travel, 1.0));
-        assert!(close(rows[0].fight, 24.0));
+        assert!(close(rows[0].detected_hit, 57.0));
+        assert!(close(rows[0].split.travel, 1.0));
+        assert!(close(rows[0].split.fight, 24.0));
         assert!(close(rows[1].leave_start, 81.0));
-        assert!(close(rows[1].travel, 5.0));
-        assert!(close(rows[1].fight, 15.0));
+        assert!(close(rows[1].split.travel, 5.0));
+        assert!(close(rows[1].split.fight, 15.0));
         assert!(close(rows[1].seek, 183.3));
+    }
+
+    #[test]
+    fn rows_compare_against_the_reference_like_the_history() {
+        let camps = [Camp::Blue, Camp::Gromp, Camp::Wolves];
+        let reference = Reference {
+            id: "ref".into(),
+            route_id: "blue-6".into(),
+            name: "お手本".into(),
+            kills: vec![78.0, 96.0, 120.0],
+            fight_starts: vec![Some(56.0), None, None],
+        };
+        let t = trial(Vec::new());
+        let rows = review_rows(&camps, &t, Some(&reference), Some(&recording()));
+        let splits = trial_rows(&camps, &t, Some(&reference));
+        assert_eq!(
+            rows.iter().map(|r| r.split.clone()).collect::<Vec<_>>(),
+            splits
+        );
+        assert!(close(rows[0].split.total_delta, 2.0));
+        assert!(close(rows[1].split.total_delta, 4.0));
+        assert!(close(rows[0].split.travel_delta, 1.0));
+        assert_eq!(rows[2].split.total_delta, None);
     }
 }

@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use compare::{SplitRow, Times, split_rows};
+use compare::{SplitRow, trial_rows};
 use model::{Camp, Reference, Route, Trial, parse_reference_times};
 use store::Store;
 use tracker::Tracker;
@@ -101,24 +101,9 @@ impl App {
             .route(&trial.route_id)
             .map(|r| r.camps)
             .unwrap_or_default();
-        let reference = self.store.active_reference(&trial.route_id).map(|r| Times {
-            kills: &r.kills,
-            hits: &r.fight_starts,
-        });
-        let kills: Vec<f64> = trial.kills.iter().map(|k| k - trial.started_at).collect();
-        // Attack-start marks set on the recording take the place of hits.
-        let hits: Vec<Option<f64>> = trial
-            .fight_starts()
-            .iter()
-            .map(|h| h.map(|h| h - trial.started_at))
-            .collect();
-        let own = Times {
-            kills: &kills,
-            hits: &hits,
-        };
         TrialView {
             trial: trial.clone(),
-            rows: split_rows(&camps, own, reference),
+            rows: trial_rows(&camps, trial, self.store.active_reference(&trial.route_id)),
         }
     }
 

@@ -1,8 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+import {
+  type Camp,
+  type SplitRow,
+  type Status,
+  CAMP_LABELS,
+  STATUS_LABELS,
+  clock,
+  deltaSummary,
+  escapeHtml,
+  splitTable,
+} from "./splits";
+
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
-type Camp = "blue" | "gromp" | "wolves" | "raptors" | "red" | "krugs" | "scuttle";
 type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
 type Reference = {
   id: string;
@@ -11,23 +22,6 @@ type Reference = {
   kills: number[];
   fight_starts: (number | null)[];
 };
-type SplitRow = {
-  camp: Camp;
-  kill: number | null;
-  segment: number | null;
-  hit: number | null;
-  travel: number | null;
-  fight: number | null;
-  ref_kill: number | null;
-  ref_segment: number | null;
-  ref_travel: number | null;
-  ref_fight: number | null;
-  segment_delta: number | null;
-  total_delta: number | null;
-  hit_delta: number | null;
-  travel_delta: number | null;
-  fight_delta: number | null;
-};
 type Mark = { kind: "attack_start" | "leave_start"; game_time: number };
 type TrialView = {
   id: number;
@@ -35,7 +29,7 @@ type TrialView = {
   started_at: number;
   kills: number[];
   hits: (number | null)[];
-  status: "in_progress" | "completed" | "aborted";
+  status: Status;
   marks: Mark[];
   rows: SplitRow[];
 };
@@ -51,103 +45,7 @@ type Snapshot = {
   history: TrialView[];
 };
 
-const CAMP_LABELS: Record<Camp, string> = {
-  blue: "青バフ",
-  gromp: "グロンプ",
-  wolves: "ウルフ",
-  raptors: "ラプター",
-  red: "赤バフ",
-  krugs: "クルーグ",
-  scuttle: "スカトル",
-};
-const STATUS_LABELS: Record<TrialView["status"], string> = {
-  in_progress: "計測中",
-  completed: "完走",
-  aborted: "中断",
-};
-
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-
-function clock(seconds: number | null): string {
-  if (seconds === null) return "--:--.-";
-  // Round first so 119.96 reads 2:00.0, not 1:60.0 (which parses back as an error).
-  const tenths = Math.round(seconds * 10);
-  const m = Math.floor(tenths / 600);
-  const s = ((tenths - m * 600) / 10).toFixed(1).padStart(4, "0");
-  return `${m}:${s}`;
-}
-
-function duration(seconds: number | null): string {
-  return seconds === null ? "" : `${seconds.toFixed(1)}秒`;
-}
-
-function delta(seconds: number | null): string {
-  if (seconds === null) return "";
-  const cls = seconds > 0.05 ? "slower" : seconds < -0.05 ? "faster" : "even";
-  const sign = seconds > 0 ? "+" : "";
-  return `<span class="${cls}">${sign}${seconds.toFixed(1)}</span>`;
-}
-
-function escapeHtml(text: string): string {
-  const el = document.createElement("span");
-  el.textContent = text;
-  return el.innerHTML;
-}
-
-const NO_DATA = `<span class="no-data">データなし</span>`;
-
-/** A reference-side cell: empty without a reference, "データなし" when the reference has no hits. */
-function refCell(row: SplitRow, value: string | null): string {
-  if (row.ref_kill === null) return "";
-  return value ?? NO_DATA;
-}
-
-function splitTable(rows: SplitRow[]): string {
-  const body = rows
-    .map(
-      (r) => `<tr>
-        <td>${CAMP_LABELS[r.camp]}</td>
-        <td>${r.kill === null ? "" : clock(r.kill)}</td>
-        <td class="primary">${delta(r.total_delta)}</td>
-        <td class="sub">${delta(r.segment_delta)}</td>
-        <td class="sub">${refCell(r, r.travel_delta === null ? null : delta(r.travel_delta))}</td>
-        <td class="sub">${refCell(r, r.fight_delta === null ? null : delta(r.fight_delta))}</td>
-        <td class="sub">${duration(r.segment)}</td>
-        <td class="sub">${duration(r.travel)}</td>
-        <td class="sub">${duration(r.fight)}</td>
-        <td class="sub">${refCell(r, r.hit_delta === null ? null : delta(r.hit_delta))}</td>
-        <td class="sub">${duration(r.ref_segment)}</td>
-        <td class="sub">${refCell(r, r.ref_travel === null ? null : `${duration(r.ref_travel)} / ${duration(r.ref_fight)}`)}</td>
-      </tr>`,
-    )
-    .join("");
-  return `<table>
-    <thead><tr>
-      <th>キャンプ</th>
-      <th>撃破</th>
-      <th class="primary" title="このキャンプを倒した時点で、お手本より何秒遅れているか（＋が遅れ）">累計差</th>
-      <th title="この区間で累計差がいくら増えたか（＋なら遅れが広がった）">区間の増減</th>
-      <th title="移動がお手本より何秒長いか。移動差 + 戦闘差 = 区間の増減">移動差</th>
-      <th title="戦闘がお手本より何秒長いか。移動差 + 戦闘差 = 区間の増減">戦闘差</th>
-      <th>区間</th>
-      <th title="前の撃破（1 つ目はキャンプの出現）から、このキャンプで被弾し始めるまで（録画で殴り始めの印を打った試行は印まで）">移動</th>
-      <th title="被弾し始めて（印があれば殴り始めて）から撃破まで。移動 + 戦闘 = 区間">戦闘</th>
-      <th title="殴り始めた（印がなければ被弾し始めた）時点で、お手本の殴り始めより何秒遅れているか（＋が遅れ）">殴り始めの累計差</th>
-      <th>お手本区間</th>
-      <th title="お手本の移動 / 戦闘">お手本 移動/戦闘</th>
-    </tr></thead>
-    <tbody>${body}</tbody>
-  </table>`;
-}
-
-/** The latest cumulative delta; at the route's last camp it is the overall time difference. */
-function deltaSummary(trial: TrialView): string {
-  let i = trial.rows.length - 1;
-  while (i >= 0 && trial.rows[i].total_delta === null) i--;
-  if (i < 0) return "";
-  const label = i === trial.rows.length - 1 ? "総合差" : `${CAMP_LABELS[trial.rows[i].camp]}まで`;
-  return `${label} ${delta(trial.rows[i].total_delta)}`;
-}
 
 function lastKill(trial: TrialView): number | null {
   const done = trial.rows.filter((r) => r.kill !== null);
@@ -222,7 +120,7 @@ function render(s: Snapshot) {
 
   const current = s.current;
   $("trial-title").innerHTML = current
-    ? `現在の試行（${STATUS_LABELS[current.status]}、${current.kills.length}/${s.route.camps.length}） ${deltaSummary(current)}`
+    ? `現在の試行（${STATUS_LABELS[current.status]}、${current.kills.length}/${s.route.camps.length}） ${deltaSummary(current.rows)}`
     : "現在の試行";
   $("current").innerHTML = splitTable(
     current?.rows ??
@@ -249,7 +147,11 @@ function render(s: Snapshot) {
     ? s.history
         .map(
           (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
-            <summary>${[STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t)].filter(Boolean).join(" ・ ")}</summary>
+            <summary>${[STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows)].filter(Boolean).join(" ・ ")}${
+              t.status === "in_progress"
+                ? ""
+                : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
+            }</summary>
             ${splitTable(t.rows)}
           </details>`,
         )
@@ -377,6 +279,13 @@ window.addEventListener("DOMContentLoaded", async () => {
     },
     true,
   );
+  // Opens the trial in the recording review (src/review.ts listens for it).
+  $("history").addEventListener("click", (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLElement>("button[data-review]");
+    if (!button) return;
+    e.preventDefault(); // inside <summary>: do not toggle the entry
+    window.dispatchEvent(new CustomEvent("review-trial", { detail: Number(button.dataset.review) }));
+  });
   $("split").addEventListener("click", () => call("manual_split"));
   $("undo").addEventListener("click", () => call("undo_split"));
 

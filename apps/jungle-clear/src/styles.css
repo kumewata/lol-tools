@@ -80,6 +80,16 @@ h2 {
   margin: 0 0 8px;
 }
 
+/* The split table is wide (more so with the review's mark columns). */
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* Cells stay on one line and the table scrolls sideways; headers may wrap. */
+.table-scroll td {
+  white-space: nowrap;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -271,4 +281,11 @@ kbd {
   padding: 0 4px;
   border: 1px solid var(--line);
   border-radius: 4px;
+}
+
+/* "録画で見る" inside a history entry's summary. */
+button.link {
+  margin-left: 8px;
+  padding: 0 6px;
+  font-size: 0.85rem;
 }
