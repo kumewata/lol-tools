@@ -1,8 +1,10 @@
 """Live Client Data API probe for the jungle full-clear practice app (step 1).
 
 Polls https://127.0.0.1:2999/liveclientdata/allgamedata and writes one JSON line
-per poll. The console shows only changes: gold, creep score, level, new events,
-and gameTime going backwards (a practice tool reset).
+per poll. The console shows only changes: gold, creep score, level, attack speed,
+health drops and heals, new events, and gameTime going backwards (a practice
+tool reset). The first health drop after a quiet stretch is marked HIT as a
+candidate for when a camp started hitting back.
 
 Standard library only, so it runs with any Python 3.10+:
 
@@ -21,6 +23,10 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_URL = "https://127.0.0.1:2999/liveclientdata/allgamedata"
+# A health drop this long (game seconds) after the previous one starts a new hit.
+HIT_QUIET_SECONDS = 3.0
+# Health gains below this are passive regeneration and stay off the console.
+HEAL_MIN = 10.0
 
 
 def fetch(url: str, ctx: ssl.SSLContext, timeout: float) -> dict:
@@ -41,6 +47,7 @@ def snapshot(data: dict) -> dict:
         {},
     )
     scores = me.get("scores") or {}
+    stats = active.get("championStats") or {}
     events = (data.get("events") or {}).get("Events") or []
     return {
         "gameTime": (data.get("gameData") or {}).get("gameTime"),
@@ -48,20 +55,36 @@ def snapshot(data: dict) -> dict:
         "currentGold": active.get("currentGold"),
         "level": active.get("level"),
         "creepScore": scores.get("creepScore"),
+        "currentHealth": stats.get("currentHealth"),
+        "maxHealth": stats.get("maxHealth"),
+        "attackSpeed": stats.get("attackSpeed"),
         "championName": me.get("championName"),
         "eventCount": len(events),
         "lastEvents": events[-3:],
     }
 
 
-def describe_change(prev: dict | None, cur: dict) -> list[str]:
+def describe_health(prev: dict, cur: dict, last_drop: float | None) -> str | None:
+    """Notes a health drop (HIT when it follows a quiet stretch) or a heal."""
+    a, b, t = prev["currentHealth"], cur["currentHealth"], cur["gameTime"]
+    if a is None or b is None or a == b:
+        return None
+    hp = f"HP {a:.0f} -> {b:.0f} ({b - a:+.0f}) of {cur['maxHealth'] or 0:.0f}"
+    if b > a:
+        return f"heal {hp}" if b - a >= HEAL_MIN else None
+    if last_drop is None or t is None or not 0 <= t - last_drop < HIT_QUIET_SECONDS:
+        return f"HIT {hp}"
+    return f"    {hp}"
+
+
+def describe_change(prev: dict | None, cur: dict, last_drop: float | None = None) -> list[str]:
     if prev is None:
         return [f"first sample mode={cur['gameMode']} champion={cur['championName']}"]
     notes = []
     if prev["gameTime"] is not None and cur["gameTime"] is not None:
         if cur["gameTime"] < prev["gameTime"]:
             notes.append(f"RESET gameTime {prev['gameTime']:.2f} -> {cur['gameTime']:.2f}")
-    for key in ("currentGold", "creepScore", "level"):
+    for key in ("currentGold", "creepScore", "level", "attackSpeed"):
         a, b = prev[key], cur[key]
         if a is not None and b is not None and a != b:
             notes.append(f"{key} {a:g} -> {b:g} ({b - a:+g})")
@@ -69,6 +92,9 @@ def describe_change(prev: dict | None, cur: dict) -> list[str]:
         new = cur["eventCount"] - prev["eventCount"]
         names = [e.get("EventName") for e in cur["lastEvents"][-new:]]
         notes.append(f"events +{new} {names}")
+    health = describe_health(prev, cur, last_drop)
+    if health:
+        notes.append(health)
     return notes
 
 
@@ -90,6 +116,7 @@ def main() -> int:
     polls = errors = 0
     game_time_changes: list[float] = []
     last_change_wall: float | None = None
+    last_drop: float | None = None
     print(f"polling {args.url} every {args.interval}s, writing {args.out} (Ctrl+C to stop)")
     with args.out.open("a", encoding="utf-8") as out:
         try:
@@ -115,8 +142,11 @@ def main() -> int:
                         if last_change_wall is not None:
                             game_time_changes.append(started - last_change_wall)
                         last_change_wall = started
-                    for note in describe_change(prev, cur):
+                    for note in describe_change(prev, cur, last_drop):
                         print(f"[{time.strftime('%H:%M:%S')}] t={cur['gameTime']:.2f} {note}")
+                    if prev is not None and None not in (prev["currentHealth"], cur["currentHealth"]):
+                        if cur["currentHealth"] < prev["currentHealth"]:
+                            last_drop = cur["gameTime"]
                     prev = cur
                 out.write(json.dumps(line, ensure_ascii=False) + "\n")
                 out.flush()
