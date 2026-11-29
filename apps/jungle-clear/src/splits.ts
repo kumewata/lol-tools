@@ -1,4 +1,6 @@
 // The split table, shared by the trial history and the recording review.
+import { lossSecond, rowSeconds } from "./refvideo.ts";
+
 // Mirrors the Rust `SplitRow` in src-tauri/src/compare.rs.
 export type Camp = "blue" | "gromp" | "wolves" | "raptors" | "red" | "krugs" | "scuttle";
 export type Status = "in_progress" | "completed" | "aborted";
@@ -146,7 +148,15 @@ export type SplitTableOptions<R> = {
   breakdown?: Breakdown | null;
   /** HTML after the loss line, e.g. a button to watch that moment. */
   lossAction?: (loss: Loss, row: R) => string;
+  /** The reference's video offset: its kill and fight start link to that moment of its video. */
+  refVideo?: { offset: number } | null;
 };
+
+/** A reference time that plays its video from `seconds` (src/refplayer.ts handles the click). */
+function refVideoLink(text: string, seconds: number | null, what: string): string {
+  if (seconds === null) return text;
+  return `<button type="button" class="link ref-time" data-ref-video="${seconds}" title="お手本の動画を${what}から見る">${text}</button>`;
+}
 
 const PART_LABELS: Record<LossPart, string> = { travel: "移動", fight: "戦闘", segment: "区間" };
 
@@ -214,7 +224,12 @@ function lossLine<R extends SplitRow>(rows: R[], options: SplitTableOptions<R>):
   }
   const row = rows[loss.index];
   const where = `<strong>${CAMP_LABELS[row.camp]}</strong>`;
-  const action = options.lossAction?.(loss, row) ?? "";
+  const refAt = options.refVideo ? lossSecond(loss, row, options.refVideo.offset) : null;
+  const refAction =
+    refAt === null
+      ? ""
+      : ` <button type="button" class="link" data-ref-video="${refAt}">お手本の動画で見る</button>`;
+  const action = (options.lossAction?.(loss, row) ?? "") + refAction;
   if (loss.part === "segment") {
     return `<p class="loss">一番損した区間: ${where} 区間で ${delta(loss.seconds)} 秒（${unsplitReason(row)}）${action}</p>`;
   }
@@ -270,6 +285,10 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
       const refPart = (value: number | null) =>
         ref && refStarts ? cell(value === null ? null : duration(value), [refGap]) : "";
       const previous = i > 0 ? rows[i - 1] : null;
+      const at = options.refVideo ? rowSeconds(r, options.refVideo.offset) : { kill: null, start: null };
+      const refKill = ref ? refVideoLink(clock(r.ref_kill), at.kill, "撃破の 5 秒前") : "";
+      const refStart =
+        r.ref_hit === null ? null : `${refVideoLink(clock(r.ref_hit), at.start, "殴り始めの 1 秒前")}${sourceTag(r.ref_start_source)}`;
       const actual = !reached
         ? ""
         : previous
@@ -278,10 +297,10 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
       return `<tr${options.rowAttrs ? ` ${options.rowAttrs(r)}` : ""}${i === options.loss?.index ? " data-worst" : ""}>
         <td class="camp">${CAMP_LABELS[r.camp]}</td>
         <td class="group-start">${reached ? clock(r.kill) : ""}</td>
-        <td class="sub">${ref ? clock(r.ref_kill) : ""}</td>
+        <td class="sub">${refKill}</td>
         <td class="primary">${delta(r.total_delta)}</td>
         <td class="group-start">${startCell(r)}${options.startNote?.(r) ?? ""}</td>
-        <td class="sub">${ref && refStarts ? cell(r.ref_hit === null ? null : `${clock(r.ref_hit)}${sourceTag(r.ref_start_source)}`, [refGap]) : ""}</td>
+        <td class="sub">${ref && refStarts ? cell(refStart, [refGap]) : ""}</td>
         <td class="sub">${startDelta(r.hit_delta)}</td>
         <td class="group-start sub">${reached ? cell(r.leave === null ? null : clock(r.leave), ["leave"]) : ""}</td>
         <td class="group-start">${delta(r.segment_delta)}</td>

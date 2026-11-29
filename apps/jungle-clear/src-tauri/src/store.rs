@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{
     Reference, Route, Trial, TrialStatus, builtin_routes, manual_sources, parse_reference_times,
+    parse_reference_video,
 };
 use crate::tracker::DetectConfig;
 
@@ -95,14 +96,15 @@ impl Store {
             .find(|r| r.id == id && r.route_id == route_id)
     }
 
-    /// Overwrites a reference's name and times, keeping its id and route.
-    /// Times are checked as when saving a new one.
+    /// Overwrites a reference's name, times and video, keeping its id and
+    /// route. They are checked as when saving a new one.
     pub fn update_reference(
         &mut self,
         id: &str,
         name: String,
         times: &[String],
         starts: &[String],
+        video: (&str, &str),
     ) -> Result<(), String> {
         let index = self
             .references
@@ -117,6 +119,7 @@ impl Store {
             return Err("キャンプの数だけ時刻を入れてください".into());
         }
         let (kills, fight_starts) = parse_reference_times(times, starts)?;
+        let (video_url, video_offset) = parse_reference_video(video.0, video.1)?;
         let reference = &mut self.references[index];
         // A fight start left as it was keeps its source; a changed one was typed in.
         let typed = manual_sources(&fight_starts);
@@ -136,6 +139,8 @@ impl Store {
         reference.name = name;
         reference.kills = kills;
         reference.fight_starts = fight_starts;
+        reference.video_url = video_url;
+        reference.video_offset = video_offset;
         Ok(())
     }
 
@@ -269,10 +274,14 @@ mod tests {
                 kills: vec![80.0, 95.0, 110.0, 130.0, 150.0, 165.0],
                 fight_starts: vec![None; 6],
                 fight_start_sources: vec![],
+                video_url: None,
+                video_offset: None,
             }],
             ..Store::default()
         }
     }
+
+    const NO_VIDEO: (&str, &str) = ("", "");
 
     fn texts(values: &[&str]) -> Vec<String> {
         values.iter().map(|v| v.to_string()).collect()
@@ -293,7 +302,7 @@ mod tests {
         let times = texts(&["1:20", "1:35", "1:50", "2:10", "2:30", "2:45"]);
         let starts = texts(&["1:10.0", "1:26", "", "", "", ""]);
         store
-            .update_reference("ref-1", "n".into(), &times, &starts)
+            .update_reference("ref-1", "n".into(), &times, &starts, NO_VIDEO)
             .unwrap();
         let sources = &store.references[0].fight_start_sources;
         assert_eq!(sources[0], Some(StartSource::Mark));
@@ -307,7 +316,7 @@ mod tests {
         let times = texts(&["1:21", "1:36", "1:51", "2:11", "2:31", "2:46.5"]);
         let starts = texts(&["1:10", "", "", "", "", ""]);
         store
-            .update_reference("ref-1", "新しい名前".into(), &times, &starts)
+            .update_reference("ref-1", "新しい名前".into(), &times, &starts, NO_VIDEO)
             .unwrap();
         assert_eq!(store.references.len(), 1);
         let r = &store.references[0];
@@ -328,18 +337,78 @@ mod tests {
         let times = texts(&["1:21", "1:36", "1:51", "2:11", "2:31", "2:46"]);
         let late_start = texts(&["1:30", "", "", "", "", ""]);
         assert_eq!(
-            store.update_reference("gone", "x".into(), &times, &blank),
+            store.update_reference("gone", "x".into(), &times, &blank, NO_VIDEO),
             Err("お手本が見つかりません".into())
         );
         assert_eq!(
-            store.update_reference("ref-1", "x".into(), &times[..5], &blank[..5]),
+            store.update_reference("ref-1", "x".into(), &times[..5], &blank[..5], NO_VIDEO),
             Err("キャンプの数だけ時刻を入れてください".into())
         );
         assert_eq!(
-            store.update_reference("ref-1", "x".into(), &times, &late_start),
+            store.update_reference("ref-1", "x".into(), &times, &late_start, NO_VIDEO),
             Err("殴り始めは、そのキャンプの撃破より前にしてください".into())
         );
         assert_eq!(store, before);
+    }
+
+    #[test]
+    fn update_reference_sets_checks_and_clears_its_video() {
+        let mut store = store_with_reference();
+        let times = texts(&["1:20", "1:35", "1:50", "2:10", "2:30", "2:45"]);
+        let blank = texts(&["", "", "", "", "", ""]);
+        let video = ("https://youtu.be/dQw4w9WgXcQ?t=10", "1:02:03");
+        store
+            .update_reference("ref-1", "n".into(), &times, &blank, video)
+            .unwrap();
+        let r = &store.references[0];
+        assert_eq!(
+            r.video_url.as_deref(),
+            Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        );
+        assert_eq!(r.video_offset, Some(3723.0));
+
+        // A bad URL or a missing offset changes nothing.
+        let before = store.clone();
+        for video in [
+            ("https://example.com/watch?v=dQw4w9WgXcQ", "1:00"),
+            ("https://youtu.be/dQw4w9WgXcQ", ""),
+        ] {
+            assert!(
+                store
+                    .update_reference("ref-1", "x".into(), &times, &blank, video)
+                    .is_err()
+            );
+        }
+        assert_eq!(store, before);
+
+        store
+            .update_reference("ref-1", "n".into(), &times, &blank, ("", "1:00"))
+            .unwrap();
+        assert_eq!(store.references[0].video_url, None);
+        assert_eq!(store.references[0].video_offset, None);
+    }
+
+    #[test]
+    fn reference_video_survives_a_save_and_old_files_load_without_one() {
+        let dir = std::env::temp_dir().join(format!("jungle-clear-video-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.json");
+        let mut store = store_with_reference();
+        store.references[0].video_url = Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ".into());
+        store.references[0].video_offset = Some(-4.5);
+        store.save(&path).unwrap();
+        assert_eq!(Store::load(&path), store);
+
+        fs::write(
+            &path,
+            r#"{"references":[{"id":"ref-1","route_id":"red-6","name":"お手本","kills":[80.0],
+                "fight_starts":[null],"fight_start_sources":[null]}]}"#,
+        )
+        .unwrap();
+        let old = Store::load(&path);
+        assert_eq!(old.references[0].video_url, None);
+        assert_eq!(old.references[0].video_offset, None);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

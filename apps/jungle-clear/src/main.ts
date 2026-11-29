@@ -16,6 +16,8 @@ import {
   installDetailToggle,
   splitTable,
 } from "./splits";
+import { refVideoOption, setReference } from "./refplayer";
+import { videoClock } from "./refvideo";
 
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
 type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
@@ -25,6 +27,8 @@ type Reference = {
   name: string;
   kills: number[];
   fight_starts: (number | null)[];
+  video_url: string | null;
+  video_offset: number | null;
 };
 type Mark = { kind: "attack_start" | "leave_start"; game_time: number };
 type TrialView = {
@@ -103,6 +107,9 @@ function setEditing(reference: Reference | null) {
     const start = reference?.fight_starts[i];
     input.value = start == null ? "" : clock(start);
   });
+  $<HTMLInputElement>("reference-video-url").value = reference?.video_url ?? "";
+  const offset = reference?.video_offset;
+  $<HTMLInputElement>("reference-video-offset").value = offset == null ? "" : videoClock(offset);
   $("reference-editing").hidden = !reference;
   $("reference-editing-text").textContent = reference ? `「${reference.name}」を編集中` : "";
   $("reference-submit").textContent = reference ? "上書きして選ぶ" : "保存して選ぶ";
@@ -124,6 +131,8 @@ function render(s: Snapshot) {
   );
   $<HTMLButtonElement>("delete-reference").disabled = s.reference_id === null;
   $<HTMLButtonElement>("edit-reference").disabled = s.reference_id === null;
+  setReference(s.references.find((r) => r.id === s.reference_id) ?? null);
+  const refVideo = refVideoOption();
 
   const current = s.current;
   $("trial-title").innerHTML = current
@@ -154,7 +163,7 @@ function render(s: Snapshot) {
         travel_delta: null,
         fight_delta: null,
       })),
-    { loss: current?.loss, breakdown: current?.breakdown },
+    { loss: current?.loss, breakdown: current?.breakdown, refVideo },
   );
 
   $("history").innerHTML = s.history.length
@@ -166,7 +175,7 @@ function render(s: Snapshot) {
                 ? ""
                 : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
             }</summary>
-            ${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown })}
+            ${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo })}
           </details>`,
         )
         .join("")
@@ -249,6 +258,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       name: $<HTMLInputElement>("reference-name").value,
       times: referenceInputs("time").map((i) => i.value),
       starts: referenceInputs("start").map((i) => i.value),
+      videoUrl: $<HTMLInputElement>("reference-video-url").value,
+      videoOffset: $<HTMLInputElement>("reference-video-offset").value,
     };
     if (editingId === null) {
       await call("save_reference", args);

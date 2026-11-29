@@ -50,6 +50,15 @@ pub struct Reference {
     /// saved before this field have it empty: the source is unknown.
     #[serde(default)]
     pub fight_start_sources: Vec<Option<StartSource>>,
+    /// The reference's YouTube video, stored as
+    /// `https://www.youtube.com/watch?v=<id>` (see `youtube_video_id`).
+    /// References saved before this field have none.
+    #[serde(default)]
+    pub video_url: Option<String>,
+    /// The video second at the trial's start (in-game 0:00): in-game time `t`
+    /// is at `t + video_offset` in the video. Set whenever `video_url` is.
+    #[serde(default)]
+    pub video_offset: Option<f64>,
 }
 
 /// Where a fight start came from.
@@ -233,6 +242,8 @@ impl Trial {
                 .map(|s| s.map(|(t, _)| since_start(t)))
                 .collect(),
             fight_start_sources: starts.iter().map(|s| s.map(|(_, src)| src)).collect(),
+            video_url: None,
+            video_offset: None,
         })
     }
 }
@@ -308,6 +319,125 @@ pub fn parse_reference_times(
         return Err("殴り始めは、そのキャンプの撃破より前にしてください".into());
     }
     Ok((kills, starts))
+}
+
+/// Hosts a reference video may be on, each with the paths that carry the id.
+const YOUTUBE_HOSTS: &[(&str, &[&str])] = &[
+    ("youtube.com", &["watch", "embed/", "shorts/", "live/"]),
+    ("www.youtube.com", &["watch", "embed/", "shorts/", "live/"]),
+    ("m.youtube.com", &["watch", "embed/", "shorts/", "live/"]),
+    ("youtu.be", &[""]),
+    ("youtube-nocookie.com", &["embed/"]),
+    ("www.youtube-nocookie.com", &["embed/"]),
+];
+
+fn is_video_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// The video id (11 characters) of a YouTube URL: `youtube.com/watch?v=<id>`,
+/// `youtu.be/<id>`, `youtube.com/{embed,shorts,live}/<id>` or
+/// `youtube-nocookie.com/embed/<id>`, with or without `https://`. Any other
+/// host, a user or port in the URL, or a malformed id is an error.
+pub fn youtube_video_id(url: &str) -> Result<String, String> {
+    let url = url.trim();
+    let bad = || {
+        format!(
+            "YouTube の動画の URL として読めません: {url:?}（例: https://www.youtube.com/watch?v=xxxxxxxxxxx）"
+        )
+    };
+    let scheme = url.find("://").map_or(0, |i| i + 3);
+    let rest = match url[..scheme].to_ascii_lowercase().as_str() {
+        "" | "https://" | "http://" => &url[scheme..],
+        _ => return Err(bad()),
+    };
+    let (host, rest) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let host = host.to_ascii_lowercase();
+    let paths = YOUTUBE_HOSTS
+        .iter()
+        .find(|(h, _)| *h == host)
+        .map(|(_, p)| *p)
+        .ok_or_else(bad)?;
+    let rest = rest.split('#').next().unwrap_or_default();
+    let rest = rest.strip_prefix('/').unwrap_or(rest);
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let id = if path == "watch" && paths.contains(&"watch") {
+        query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("v="))
+            .ok_or_else(bad)?
+    } else {
+        paths
+            .iter()
+            .filter(|p| **p != "watch")
+            .find_map(|p| path.strip_prefix(p))
+            .map(|id| id.trim_end_matches('/'))
+            .ok_or_else(bad)?
+    };
+    if is_video_id(id) {
+        Ok(id.to_string())
+    } else {
+        Err(bad())
+    }
+}
+
+/// The URL a reference stores for video `id`.
+pub fn youtube_url(id: &str) -> String {
+    format!("https://www.youtube.com/watch?v={id}")
+}
+
+/// The URL that opens video `id` at `seconds` in a browser; before 0 is 0.
+pub fn youtube_url_at(id: &str, seconds: f64) -> String {
+    let at = if seconds.is_finite() && seconds > 0.0 {
+        seconds.floor() as u64
+    } else {
+        0
+    };
+    format!("{}&t={at}s", youtube_url(id))
+}
+
+/// Parses a video time: "1:02:03", "62:03", "95.5", or any of these after a
+/// "-" (the video starts after the trial's 0:00).
+pub fn parse_video_time(text: &str) -> Result<f64, String> {
+    let text = text.trim();
+    let bad = || format!("動画の時刻として読めません: {text:?}（例: 1:02:03、3:15、-0:05）");
+    let (sign, body) = match text.strip_prefix('-') {
+        Some(body) => (-1.0, body.trim()),
+        None => (1.0, text),
+    };
+    let seconds = match body.split_once(':') {
+        Some((h, ms)) if ms.contains(':') => {
+            let h: u32 = h.parse().map_err(|_| bad())?;
+            let (m, s) = ms.split_once(':').ok_or_else(bad)?;
+            let m: u32 = m.parse().map_err(|_| bad())?;
+            if m >= 60 {
+                return Err(bad());
+            }
+            let s = parse_clock(&format!("0:{s}")).map_err(|_| bad())?;
+            f64::from(h) * 3600.0 + f64::from(m) * 60.0 + s
+        }
+        _ => parse_clock(body).map_err(|_| bad())?,
+    };
+    Ok(sign * seconds)
+}
+
+/// Parses a reference's video fields: a blank URL is no video, and a URL
+/// needs its offset. Returns the stored URL and the offset.
+pub fn parse_reference_video(
+    url: &str,
+    offset: &str,
+) -> Result<(Option<String>, Option<f64>), String> {
+    if url.trim().is_empty() {
+        return Ok((None, None));
+    }
+    let id = youtube_video_id(url)?;
+    if offset.trim().is_empty() {
+        return Err("動画の位置（ゲーム内 0:00 が動画の何秒か）を入れてください".into());
+    }
+    Ok((Some(youtube_url(&id)), Some(parse_video_time(offset)?)))
 }
 
 #[cfg(test)]
@@ -477,6 +607,89 @@ mod tests {
         assert_eq!(reference.kills, [80.0, 95.5]);
         assert!(reference.fight_starts.is_empty());
         assert!(reference.fight_start_sources.is_empty());
+        assert_eq!(reference.video_url, None);
+        assert_eq!(reference.video_offset, None);
+    }
+
+    #[test]
+    fn takes_the_id_from_youtube_urls() {
+        for url in [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=95s",
+            "https://www.youtube.com/watch?feature=share&v=dQw4w9WgXcQ#x",
+            " youtube.com/watch?v=dQw4w9WgXcQ ",
+            "http://m.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ?si=abc&t=12",
+            "https://www.youtube.com/embed/dQw4w9WgXcQ?start=3",
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+            "https://www.youtube.com/live/dQw4w9WgXcQ?si=x",
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+            "HTTPS://WWW.YOUTUBE.COM/watch?v=dQw4w9WgXcQ",
+        ] {
+            assert_eq!(youtube_video_id(url).as_deref(), Ok("dQw4w9WgXcQ"), "{url}");
+        }
+    }
+
+    #[test]
+    fn rejects_urls_that_are_not_a_youtube_video() {
+        for url in [
+            "",
+            "https://example.com/watch?v=dQw4w9WgXcQ",
+            "https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ",
+            "https://evil.com/youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://www.youtube.com@evil.com/watch?v=dQw4w9WgXcQ",
+            "https://www.youtube.com:8080/watch?v=dQw4w9WgXcQ",
+            "https://www.youtube.com/watch?v=short",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ1",
+            "https://www.youtube.com/watch?v=dQw4w9WgX%22",
+            "https://www.youtube.com/watch",
+            "https://www.youtube.com/channel/UCabcdefghij",
+            "https://youtu.be/",
+            "https://www.youtube-nocookie.com/watch?v=dQw4w9WgXcQ",
+            "javascript:alert(1)//youtu.be/dQw4w9WgXcQ",
+        ] {
+            assert!(youtube_video_id(url).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn browser_url_starts_at_a_whole_second_not_before_zero() {
+        let at = |s| youtube_url_at("dQw4w9WgXcQ", s);
+        assert_eq!(
+            at(95.7),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=95s"
+        );
+        assert_eq!(at(-3.0), "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=0s");
+        assert_eq!(
+            at(f64::NAN),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=0s"
+        );
+    }
+
+    #[test]
+    fn parses_video_times() {
+        assert_eq!(parse_video_time("1:02:03"), Ok(3723.0));
+        assert_eq!(parse_video_time("62:03.5"), Ok(3723.5));
+        assert_eq!(parse_video_time("95"), Ok(95.0));
+        assert_eq!(parse_video_time("-0:05"), Ok(-5.0));
+        for text in ["", "1:60:00", "1:00:60", "a", "--1", "1:2:3:4"] {
+            assert!(parse_video_time(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn reference_video_needs_its_offset() {
+        assert_eq!(parse_reference_video(" ", "1:00"), Ok((None, None)));
+        assert_eq!(
+            parse_reference_video("https://youtu.be/dQw4w9WgXcQ?t=40", "2:05"),
+            Ok((
+                Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ".into()),
+                Some(125.0)
+            ))
+        );
+        assert!(parse_reference_video("https://youtu.be/dQw4w9WgXcQ", "").is_err());
+        assert!(parse_reference_video("https://vimeo.com/1", "1:00").is_err());
     }
 
     #[test]

@@ -542,6 +542,8 @@ mod tests {
             kills: vec![99.0, 118.0],
             fight_starts: vec![Some(79.0), None],
             fight_start_sources: vec![Some(StartSource::Manual), None],
+            video_url: None,
+            video_offset: None,
         };
         let rows = trial_rows(&[Raptors, Red], &trial, Some(&reference));
         assert!(close(rows[0].fight, 20.0));
