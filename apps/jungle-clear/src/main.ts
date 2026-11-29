@@ -25,6 +25,7 @@ type TrialView = {
 type Snapshot = {
   connected: boolean;
   game_time: number | null;
+  trial_time: number | null;
   routes: Route[];
   route: Route;
   references: Reference[];
@@ -93,6 +94,11 @@ function splitTable(rows: SplitRow[]): string {
   </table>`;
 }
 
+function lastKill(trial: TrialView): number | null {
+  const done = trial.rows.filter((r) => r.kill !== null);
+  return done.length ? done[done.length - 1].kill : null;
+}
+
 function lastDelta(trial: TrialView): number | null {
   const done = trial.rows.filter((r) => r.total_delta !== null);
   return done.length ? done[done.length - 1].total_delta : null;
@@ -117,7 +123,7 @@ const openTrials = new Set<number>();
 function render(s: Snapshot) {
   $("status").textContent = s.connected ? "接続中" : "ゲーム待ち";
   $("status").classList.toggle("connected", s.connected);
-  $("clock").textContent = clock(s.game_time);
+  $("clock").textContent = clock(s.trial_time);
 
   setOptions($("route"), s.routes.map((r) => [r.id, r.name]), s.route.id);
   setOptions(
@@ -148,9 +154,7 @@ function render(s: Snapshot) {
     ? s.history
         .map(
           (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
-            <summary>${STATUS_LABELS[t.status]} ・ ${t.kills.length}キャンプ ・ 最終撃破 ${clock(
-              t.kills[t.kills.length - 1] ?? null,
-            )} ${delta(lastDelta(t))}</summary>
+            <summary>${STATUS_LABELS[t.status]} ・ ${t.kills.length}キャンプ ・ 最終撃破 ${clock(lastKill(t))} ${delta(lastDelta(t))}</summary>
             ${splitTable(t.rows)}
           </details>`,
         )

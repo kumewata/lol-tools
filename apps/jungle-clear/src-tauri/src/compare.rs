@@ -6,9 +6,9 @@ use crate::model::Camp;
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SplitRow {
     pub camp: Camp,
-    /// Game time of the kill.
+    /// In-game time of the kill: seconds since the trial began.
     pub kill: Option<f64>,
-    /// Time since the previous kill (or since `clear_start` for the first camp).
+    /// Time since the previous kill (or since the first camp spawned).
     pub segment: Option<f64>,
     pub ref_kill: Option<f64>,
     pub ref_segment: Option<f64>,
@@ -18,12 +18,10 @@ pub struct SplitRow {
     pub total_delta: Option<f64>,
 }
 
-pub fn split_rows(
-    camps: &[Camp],
-    kills: &[f64],
-    reference: Option<&[f64]>,
-    clear_start: f64,
-) -> Vec<SplitRow> {
+/// `kills` and `reference` are in-game times (seconds since the game or the
+/// last reset). The first segment runs from the first camp's spawn.
+pub fn split_rows(camps: &[Camp], kills: &[f64], reference: Option<&[f64]>) -> Vec<SplitRow> {
+    let clear_start = camps.first().map_or(0.0, |c| c.first_spawn());
     let segments = |times: &[f64]| -> Vec<f64> {
         times
             .iter()
@@ -68,9 +66,8 @@ mod tests {
     fn segments_and_deltas() {
         let rows = split_rows(
             &[Blue, Gromp, Wolves],
-            &[102.0, 111.0],
-            Some(&[100.6, 109.3, 120.0]),
-            90.0,
+            &[67.0, 76.0],
+            Some(&[65.6, 74.3, 85.0]),
         );
         assert!(close(rows[0].segment, 12.0));
         assert!(close(rows[0].segment_delta, 1.4));
@@ -83,8 +80,15 @@ mod tests {
     }
 
     #[test]
+    fn gromp_start_counts_from_its_later_spawn() {
+        let rows = split_rows(&[Gromp, Blue], &[80.0, 100.0], None);
+        assert!(close(rows[0].segment, 13.0));
+        assert!(close(rows[1].segment, 20.0));
+    }
+
+    #[test]
     fn no_reference() {
-        let rows = split_rows(&[Blue], &[100.0], None, 90.0);
+        let rows = split_rows(&[Blue], &[65.0], None);
         assert!(close(rows[0].segment, 10.0));
         assert_eq!(rows[0].segment_delta, None);
     }

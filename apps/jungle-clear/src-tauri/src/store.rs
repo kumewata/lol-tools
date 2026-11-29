@@ -7,21 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::model::{Reference, Route, Trial, TrialStatus, builtin_routes};
 use crate::tracker::DetectConfig;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub detect: DetectConfig,
-    /// Game time the first camp's segment is measured from (camps spawn at 1:30).
-    pub clear_start: f64,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            detect: DetectConfig::default(),
-            clear_start: 90.0,
-        }
-    }
 }
 
 /// Everything the app keeps between runs, stored as one JSON file.

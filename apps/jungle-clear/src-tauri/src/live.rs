@@ -27,8 +27,9 @@ pub async fn fetch(client: &reqwest::Client) -> Result<Sample, String> {
         .json()
         .await
         .map_err(|e| e.to_string())?;
-    parse(&body)
-        .ok_or_else(|| "allgamedata is missing gameTime, currentGold, or the active player".into())
+    parse(&body).ok_or_else(|| {
+        "allgamedata is missing gameTime, currentGold, level, or the active player".into()
+    })
 }
 
 pub fn parse(data: &Value) -> Option<Sample> {
@@ -43,6 +44,7 @@ pub fn parse(data: &Value) -> Option<Sample> {
     Some(Sample {
         game_time: data["gameData"]["gameTime"].as_f64()?,
         gold: active["currentGold"].as_f64()?,
+        level: u32::try_from(active["level"].as_u64()?).ok()?,
         creep_score: u32::try_from(player["scores"]["creepScore"].as_u64()?).ok()?,
     })
 }
@@ -67,6 +69,7 @@ mod tests {
             Some(Sample {
                 game_time: 101.25,
                 gold: 590.5,
+                level: 2,
                 creep_score: 4
             })
         );

@@ -41,6 +41,8 @@ struct TrialView {
 struct Snapshot {
     connected: bool,
     game_time: Option<f64>,
+    /// In-game clock: seconds since the running trial began (a reset restarts it).
+    trial_time: Option<f64>,
     routes: Vec<Route>,
     route: Route,
     references: Vec<Reference>,
@@ -101,14 +103,10 @@ impl App {
             .store
             .active_reference(&trial.route_id)
             .map(|r| r.kills.as_slice());
+        let kills: Vec<f64> = trial.kills.iter().map(|k| k - trial.started_at).collect();
         TrialView {
             trial: trial.clone(),
-            rows: split_rows(
-                &camps,
-                &trial.kills,
-                reference,
-                self.store.settings.clear_start,
-            ),
+            rows: split_rows(&camps, &kills, reference),
         }
     }
 
@@ -127,6 +125,7 @@ impl App {
         Snapshot {
             connected: self.connected,
             game_time: self.game_time,
+            trial_time: self.game_time.zip(current).map(|(g, t)| g - t.started_at),
             routes: self.store.all_routes(),
             references: self
                 .store

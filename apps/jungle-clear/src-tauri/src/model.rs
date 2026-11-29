@@ -12,6 +12,18 @@ pub enum Camp {
     Scuttle,
 }
 
+impl Camp {
+    /// Seconds from the start of a game (or a practice-tool reset) until the
+    /// camp first spawns: 0:55, gromp 1:07, per the owner on the current patch.
+    /// The scuttle crab's time is unverified and uses the same 0:55.
+    pub fn first_spawn(self) -> f64 {
+        match self {
+            Camp::Gromp => 67.0,
+            _ => 55.0,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Route {
     pub id: String,
@@ -21,7 +33,8 @@ pub struct Route {
     pub builtin: bool,
 }
 
-/// Reference ("お手本") kill times for one route, in game-clock seconds.
+/// Reference ("お手本") kill times for one route, in in-game clock seconds
+/// (the clock a practice-tool reset sets back to 0:00).
 /// `kills[i]` is when `route.camps[i]` died.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reference {
@@ -40,7 +53,9 @@ pub enum TrialStatus {
 }
 
 /// One attempt between two practice-tool resets.
-/// `kills[i]` is the game time at which `route.camps[i]` was detected as cleared.
+/// `started_at` and `kills[i]` are raw `gameTime` values: a reset restarts the
+/// in-game clock but not `gameTime`, so the in-game time of a kill is
+/// `kills[i] - started_at`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Trial {
     pub id: u64,
