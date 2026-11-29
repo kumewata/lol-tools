@@ -298,3 +298,18 @@ button.link {
   margin: 0.25rem 0 0.75rem;
   padding-left: 1.25rem;
 }
+
+/* The segment that lost the most to the reference, and what to check there. */
+tr[data-worst] td {
+  background: color-mix(in srgb, var(--slower) 12%, transparent);
+}
+
+.loss {
+  margin: 4px 0 0;
+}
+
+.loss-check {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}

@@ -742,6 +742,7 @@ mod tests {
             let own = crate::compare::Times {
                 kills: &kills,
                 hits: &hits,
+                leaves: &[],
             };
             for row in crate::compare::split_rows(&builtin_routes()[1].camps, own, None) {
                 let (travel, fight) = (row.travel.unwrap(), row.fight.unwrap());
