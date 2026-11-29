@@ -18,6 +18,7 @@ import {
 } from "./splits";
 import { refVideoOption, setReference } from "./refplayer";
 import { anchorLabel, parseClock, videoClock } from "./refvideo";
+import { type ReviewRequest, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
 
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
 type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
@@ -128,6 +129,13 @@ function showAnchorLabel() {
 
 /** History entries the user expanded; the list is rebuilt on every snapshot. */
 const openTrials = new Set<number>();
+/** The finished trials last asked about for recordings; a new one asks again. */
+let finishedKey: string | null = null;
+
+/** Own times link to the recording once the trial is finished and has one. */
+function ownVideo(t: TrialView) {
+  return t.status === "in_progress" ? undefined : trialOwnVideo(t.id);
+}
 
 function render(s: Snapshot) {
   latest = s;
@@ -176,7 +184,7 @@ function render(s: Snapshot) {
         travel_delta: null,
         fight_delta: null,
       })),
-    { loss: current?.loss, breakdown: current?.breakdown, refVideo },
+    { loss: current?.loss, breakdown: current?.breakdown, refVideo, ownVideo: current ? ownVideo(current) : undefined },
   );
 
   $("history").innerHTML = s.history.length
@@ -188,11 +196,19 @@ function render(s: Snapshot) {
                 ? ""
                 : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
             }</summary>
-            ${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo })}
+            ${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
           </details>`,
         )
         .join("")
     : `<p class="hint">まだ記録がない。</p>`;
+
+  const finished = JSON.stringify(
+    [...(s.current ? [s.current] : []), ...s.history].filter((t) => t.status !== "in_progress").map((t) => t.id),
+  );
+  if (finished !== finishedKey) {
+    finishedKey = finished;
+    void refreshRecorded();
+  }
 
   const completed = s.history.filter((t) => t.status === "completed");
   const fromTrial = $<HTMLSelectElement>("reference-trial");
@@ -320,12 +336,24 @@ window.addEventListener("DOMContentLoaded", async () => {
     },
     true,
   );
-  // Opens the trial in the recording review (src/review.ts listens for it).
+  // Opens the trial in the recording review (src/review.ts listens for it),
+  // at the own time clicked in its table.
+  const review = (detail: ReviewRequest) => window.dispatchEvent(new CustomEvent("review-trial", { detail }));
   $("history").addEventListener("click", (e) => {
+    const at = ownVideoRequest(e.target);
+    if (at) return review(at);
     const button = (e.target as HTMLElement).closest<HTMLElement>("button[data-review]");
     if (!button) return;
     e.preventDefault(); // inside <summary>: do not toggle the entry
-    window.dispatchEvent(new CustomEvent("review-trial", { detail: Number(button.dataset.review) }));
+    review({ trialId: Number(button.dataset.review) });
+  });
+  $("current").addEventListener("click", (e) => {
+    const at = ownVideoRequest(e.target);
+    if (at) review(at);
+  });
+  // Learning which trials have a recording links their own times.
+  window.addEventListener("recorded-trials", () => {
+    if (latest) render(latest);
   });
   $("split").addEventListener("click", () => call("manual_split"));
   $("undo").addEventListener("click", () => call("undo_split"));

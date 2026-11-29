@@ -150,7 +150,31 @@ export type SplitTableOptions<R> = {
   lossAction?: (loss: Loss, row: R) => string;
   /** The reference's video offset: its kill and fight start link to that moment of its video. */
   refVideo?: { offset: number } | null;
+  /**
+   * Attributes (HTML) that make an own time play the own recording, or null
+   * to leave it plain (no recording, or no video second for it).
+   */
+  ownVideo?: (row: R, index: number, moment: OwnMoment) => string | null;
 };
+
+/** The own times that link to the own recording. */
+export type OwnMoment = "kill" | "start" | "leave";
+/** How far before each moment the own recording plays, as `LEAD_BEFORE_*` in src-tauri/src/review.rs. */
+export const OWN_LEAD: Record<OwnMoment, number> = { kill: 5, start: 1, leave: 2 };
+const OWN_MOMENT_LABELS: Record<OwnMoment, string> = { kill: "撃破", start: "殴り始め", leave: "離脱開始" };
+
+/** The video seconds of a review row that its own time `moment` plays from (src/review.ts). */
+export type OwnSeeks = { kill_seek: number | null; fight_seek: number | null; leave_seek: number | null };
+export function ownSeek(row: OwnSeeks, moment: OwnMoment): number | null {
+  return { kill: row.kill_seek, start: row.fight_seek, leave: row.leave_seek }[moment];
+}
+
+/** An own time that plays the own recording a little before it; plain text without `attrs`. */
+export function ownVideoLink(text: string, attrs: string | null, moment: OwnMoment): string {
+  if (attrs === null) return text;
+  const title = `自分の録画を${OWN_MOMENT_LABELS[moment]}の ${OWN_LEAD[moment]} 秒前から見る`;
+  return `<button type="button" class="link own-time" ${attrs} title="${title}">${text}</button>`;
+}
 
 /** A reference time that plays its video from `seconds` (src/refplayer.ts handles the click). */
 function refVideoLink(text: string, seconds: number | null, what: string): string {
@@ -244,9 +268,9 @@ function lossLine<R extends SplitRow>(rows: R[], options: SplitTableOptions<R>):
 }
 
 /** The own fight start, tagged with where it came from: the A mark or the first hit taken. */
-function startCell(row: SplitRow): string {
+function startCell(row: SplitRow, link: (text: string) => string): string {
   if (row.kill === null) return "";
-  return cell(row.hit === null ? null : `${clock(row.hit)}${sourceTag(row.start_source)}`, ["own_start"]);
+  return cell(row.hit === null ? null : `${link(clock(row.hit))}${sourceTag(row.start_source)}`, ["own_start"]);
 }
 
 /** Show or hide the breakdown columns of every split table; the choice outlives re-renders. */
@@ -289,6 +313,7 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
       const refKill = ref ? refVideoLink(clock(r.ref_kill), at.kill, "撃破の 5 秒前") : "";
       const refStart =
         r.ref_hit === null ? null : `${refVideoLink(clock(r.ref_hit), at.start, "殴り始めの 1 秒前")}${sourceTag(r.ref_start_source)}`;
+      const own = (text: string, moment: OwnMoment) => ownVideoLink(text, options.ownVideo?.(r, i, moment) ?? null, moment);
       const actual = !reached
         ? ""
         : previous
@@ -296,13 +321,13 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
           : cell(null, ["first"]);
       return `<tr${options.rowAttrs ? ` ${options.rowAttrs(r)}` : ""}${i === options.loss?.index ? " data-worst" : ""}>
         <td class="camp">${CAMP_LABELS[r.camp]}</td>
-        <td class="group-start">${reached ? clock(r.kill) : ""}</td>
+        <td class="group-start">${reached ? own(clock(r.kill), "kill") : ""}</td>
         <td class="sub">${refKill}</td>
         <td class="primary">${delta(r.total_delta)}</td>
-        <td class="group-start">${startCell(r)}${options.startNote?.(r) ?? ""}</td>
+        <td class="group-start">${startCell(r, (text) => own(text, "start"))}${options.startNote?.(r) ?? ""}</td>
         <td class="sub">${ref && refStarts ? cell(refStart, [refGap]) : ""}</td>
         <td class="sub">${startDelta(r.hit_delta)}</td>
-        <td class="group-start sub">${reached ? cell(r.leave === null ? null : clock(r.leave), ["leave"]) : ""}</td>
+        <td class="group-start sub">${reached ? cell(r.leave === null ? null : own(clock(r.leave), "leave"), ["leave"]) : ""}</td>
         <td class="group-start">${delta(r.segment_delta)}</td>
         <td>${startDelta(r.travel_delta, differ)}</td>
         <td>${startDelta(r.fight_delta, differ)}</td>

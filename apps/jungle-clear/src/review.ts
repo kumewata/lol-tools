@@ -9,13 +9,16 @@ import {
   CAMP_LABELS,
   STATUS_LABELS,
   type Camp,
+  type OwnMoment,
   clock as fullClock,
   dateTime,
   hourMinute,
   escapeHtml,
+  ownSeek,
   splitTable,
 } from "./splits";
 import { layoutVideos, refVideoOption } from "./refplayer";
+import { type ReviewRequest, refreshRecorded } from "./ownvideo";
 
 // Reviewing a trial on the LoL Guide recording. Mirrors src-tauri/src/review.rs.
 type MarkKind = "attack_start" | "leave_start";
@@ -36,6 +39,8 @@ type ReviewRow = SplitRow & {
   detected_hit: number | null;
   kill_video: number | null;
   attack_start_video: number | null;
+  kill_seek: number | null;
+  leave_seek: number | null;
 };
 // Video seconds. `end` is null when the trial's end is not in the recording.
 type TrialSpan = { seek: number; start: number; end: number | null };
@@ -80,6 +85,12 @@ function rowAttrs(r: ReviewRow): string {
   return r.seek === null
     ? index
     : `${index} class="seekable" data-seek="${r.seek}" title="被弾開始（印があれば殴り始め）の少し前か、撃破の 5 秒前から再生"`;
+}
+
+// An own time in the table plays the recording a little before it, like a row.
+function ownVideo(r: ReviewRow, _index: number, moment: OwnMoment): string | null {
+  const at = ownSeek(r, moment);
+  return at === null ? null : `data-seek="${at}"`;
 }
 
 // The row whose segment holds video second `t`: after the previous kill (the
@@ -187,6 +198,8 @@ let view: ReviewView | null = null;
 let loadedVideo: string | null = null;
 // Where to seek once the newly loaded video can seek.
 let pendingSeek: number | null = null;
+// Whether to play from `pendingSeek` once it is reached.
+let pendingPlay = false;
 
 function showError(err: unknown) {
   $("review-error").textContent = err ? String(err) : "";
@@ -229,6 +242,7 @@ function render(v: ReviewView) {
       breakdown: v.breakdown,
       lossAction: v.recording ? lossAction : undefined,
       refVideo: refVideoOption(),
+      ownVideo: v.recording ? ownVideo : undefined,
     });
   renderSpan();
 }
@@ -263,6 +277,7 @@ function renderSpan() {
 function showAt(seconds: number) {
   const video = $<HTMLVideoElement>("review-video");
   video.pause();
+  pendingPlay = false;
   if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
     pendingSeek = null;
     video.currentTime = seconds;
@@ -334,20 +349,34 @@ async function undoMark() {
   }
 }
 
+// Plays from `seconds`, once the video can seek if it is still loading.
 function seek(seconds: number) {
   const video = $<HTMLVideoElement>("review-video");
+  if (video.readyState < HTMLMediaElement.HAVE_METADATA) {
+    pendingSeek = Math.max(0, seconds);
+    pendingPlay = true;
+    return;
+  }
   pendingSeek = null;
+  pendingPlay = false;
   video.currentTime = Math.max(0, seconds);
   void video.play().catch(() => {});
 }
 
-/** Opens a trial from elsewhere in the window (the trial history's "録画で見る"). */
-async function openFromHistory(trialId: number) {
+/**
+ * Opens a trial from elsewhere in the window: the trial history's "録画で見る"
+ * (stopped before the trial's start), or an own time in a split table (played
+ * from a little before it).
+ */
+async function openFromHistory({ trialId, at }: ReviewRequest) {
   const select = $<HTMLSelectElement>("review-trial");
   if (![...select.options].some((o) => o.value === String(trialId))) await loadTrials();
   select.value = String(trialId);
   $("review").scrollIntoView({ behavior: "smooth", block: "start" });
-  await open(trialId, false, true);
+  await open(trialId, false, at === undefined);
+  const row = at && view?.recording && view.trial_id === trialId ? view.rows[at.row] : undefined;
+  const seconds = row && at ? ownSeek(row, at.moment) : null;
+  if (seconds !== null) seek(seconds);
 }
 
 // The split columns compare against the selected reference, so follow its changes.
@@ -360,11 +389,12 @@ function onSnapshot(s: { references: unknown; reference_id: string | null }) {
 
 window.addEventListener("DOMContentLoaded", () => {
   void loadTrials();
-  window.addEventListener("review-trial", (e) => void openFromHistory((e as CustomEvent<number>).detail));
+  window.addEventListener("review-trial", (e) => void openFromHistory((e as CustomEvent<ReviewRequest>).detail));
   void listen<{ references: unknown; reference_id: string | null }>("snapshot", (e) => onSnapshot(e.payload));
   $("review-refresh").addEventListener("click", async () => {
     await loadTrials();
     if (view) await open(view.trial_id, true);
+    await refreshRecorded(view === null);
   });
   $("review-trial").addEventListener("change", (e) => {
     const id = (e.target as HTMLSelectElement).value;
@@ -373,7 +403,9 @@ window.addEventListener("DOMContentLoaded", () => {
   const video = $<HTMLVideoElement>("review-video");
   video.addEventListener("loadedmetadata", () => {
     if (pendingSeek !== null) video.currentTime = pendingSeek;
+    if (pendingSeek !== null && pendingPlay) void video.play().catch(() => {});
     pendingSeek = null;
+    pendingPlay = false;
     renderSpan();
   });
   for (const event of ["timeupdate", "seeked", "durationchange"]) {

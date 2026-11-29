@@ -7,6 +7,7 @@
   --faster: #1f7a3a;
   --slower: #b3261e;
   --accent: #2f5fb3;
+  --ref: #9a5a00;
   font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
   font-size: 15px;
   color: var(--fg);
@@ -23,6 +24,7 @@
     --faster: #6fd08b;
     --slower: #ff8a80;
     --accent: #8fb3ff;
+    --ref: #f0b45c;
   }
 }
 
@@ -71,7 +73,22 @@ main {
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   padding: 16px;
+}
+
+/* Each section is at most 1200px wide, except the recording review while
+   it shows the own recording and the reference's video side by side: then
+   the videos take the window's width and the rest of it stays at 1200px. */
+main > section {
+  box-sizing: border-box;
   max-width: 1200px;
+}
+
+main > section#review.wide {
+  max-width: none;
+}
+
+#review.wide > :not(#review-videos) {
+  max-width: calc(1200px - 22px);
 }
 
 section {
@@ -362,12 +379,31 @@ button:disabled {
   border: 0;
 }
 
-/* A reference time in the split table that plays its video. */
-button.link.ref-time {
+/* A time in the split table that plays a video: the own recording in blue,
+   the reference's YouTube video in amber with a play mark. */
+button.link.ref-time,
+button.link.own-time {
   margin-left: 0;
   padding: 0 4px;
   font-size: inherit;
   font-variant-numeric: tabular-nums;
+}
+
+button.link.own-time {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+button.link.ref-time {
+  color: var(--ref);
+  border-color: color-mix(in srgb, var(--ref) 45%, var(--line));
+}
+
+button.link.ref-time::before {
+  content: "▶";
+  font-size: 0.7em;
+  margin-right: 3px;
+  vertical-align: 1px;
 }
 
 .video-fields {
