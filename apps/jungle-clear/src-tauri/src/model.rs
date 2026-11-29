@@ -65,6 +65,10 @@ pub struct Reference {
     /// `video_anchor` held it. `Store::load` turns it into `video_anchor`.
     #[serde(default, skip_serializing)]
     pub video_offset: Option<f64>,
+    /// The champion played, as `Trial::champion`. Optional: typed in, or
+    /// taken from the trial a reference was made from.
+    #[serde(default)]
+    pub champion: Option<String>,
 }
 
 impl Reference {
@@ -133,6 +137,11 @@ pub struct Trial {
     /// Id of the recording (a LoL Guide folder name) matched to the trial.
     #[serde(default)]
     pub recording: Option<String>,
+    /// The champion played, as Data Dragon's id ("Talon", "MonkeyKing"), read
+    /// from the Live Client Data API when the trial started. `None` when the
+    /// API did not give it.
+    #[serde(default)]
+    pub champion: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,6 +272,7 @@ impl Trial {
             video_url: None,
             video_anchor: None,
             video_offset: None,
+            champion: self.champion.clone(),
         })
     }
 }
@@ -283,6 +293,14 @@ pub fn builtin_routes() -> Vec<Route> {
             builtin: true,
         },
     ]
+}
+
+/// A typed-in champion: trimmed, blank is none.
+pub fn parse_champion(text: &str) -> Option<String> {
+    match text.trim() {
+        "" => None,
+        name => Some(name.to_string()),
+    }
 }
 
 /// Parses "1:42.3", "01:42", or "102.3" into seconds.
@@ -482,6 +500,7 @@ mod tests {
             status: TrialStatus::Completed,
             marks: Vec::new(),
             recording: None,
+            champion: None,
         };
         let mut set = |kind, t| trial.set_mark(kind, t, false, 2);
         assert_eq!(set(MarkKind::AttackStart, 55.5), Ok(0));
@@ -524,6 +543,7 @@ mod tests {
             status: TrialStatus::Completed,
             marks: Vec::new(),
             recording: None,
+            champion: None,
         }
     }
 
@@ -597,11 +617,14 @@ mod tests {
                 camp: None,
             }],
             recording: None,
+            champion: None,
         };
         assert_eq!(trial.to_reference("r".into(), "n".into()), None);
         trial.status = TrialStatus::Completed;
+        trial.champion = Some("Talon".into());
         let reference = trial.to_reference("r".into(), "n".into()).unwrap();
         assert_eq!(reference.route_id, "blue-6");
+        assert_eq!(reference.champion.as_deref(), Some("Talon"));
         assert_eq!(reference.kills, [80.0, 100.0]);
         assert_eq!(reference.fight_starts, [Some(55.0), None]);
         assert_eq!(

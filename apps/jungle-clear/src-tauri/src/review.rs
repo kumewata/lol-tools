@@ -553,6 +553,7 @@ mod tests {
             status: TrialStatus::Completed,
             marks,
             recording: None,
+            champion: None,
         }
     }
 
@@ -793,6 +794,7 @@ mod tests {
             video_url: None,
             video_anchor: None,
             video_offset: None,
+            champion: None,
         };
         let t = trial(Vec::new());
         let rows = review_rows(&camps, &t, Some(&reference), Some(&recording()));

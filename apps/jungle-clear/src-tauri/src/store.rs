@@ -5,15 +5,18 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Reference, Route, Trial, TrialStatus, builtin_routes, manual_sources, parse_reference_times,
-    parse_reference_video,
+    Reference, Route, Trial, TrialStatus, builtin_routes, manual_sources, parse_champion,
+    parse_reference_times, parse_reference_video,
 };
+use crate::stats::StatsFilter;
 use crate::tracker::DetectConfig;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub detect: DetectConfig,
+    /// What the stats count, as last chosen.
+    pub stats: StatsFilter,
 }
 
 /// Everything the app keeps between runs, stored as one JSON file.
@@ -114,12 +117,13 @@ impl Store {
             .find(|r| r.id == id && r.route_id == route_id)
     }
 
-    /// Overwrites a reference's name, times and video, keeping its id and
-    /// route. They are checked as when saving a new one.
+    /// Overwrites a reference's name, champion, times and video, keeping its
+    /// id and route. They are checked as when saving a new one.
     pub fn update_reference(
         &mut self,
         id: &str,
         name: String,
+        champion: &str,
         times: &[String],
         starts: &[String],
         video: (&str, &str),
@@ -155,6 +159,7 @@ impl Store {
             })
             .collect();
         reference.name = name;
+        reference.champion = parse_champion(champion);
         reference.kills = kills;
         reference.fight_starts = fight_starts;
         reference.video_url = video_url;
@@ -198,6 +203,7 @@ mod tests {
                 camp: Some(0),
             }],
             recording: Some("rec".into()),
+            champion: None,
         }
     }
 
@@ -252,6 +258,8 @@ mod tests {
         let mut store = Store::load(&path);
         assert_eq!(store.trials.len(), 1);
         assert_eq!(store.trials[0].started_at_ms, None);
+        // Trials saved before champions were kept have none.
+        assert_eq!(store.trials[0].champion, None);
         // Saving and loading again keeps the new field.
         store.trials[0].started_at_ms = Some(1_795_919_100_000);
         store.save(&path).unwrap();
@@ -295,6 +303,7 @@ mod tests {
                 video_url: None,
                 video_anchor: None,
                 video_offset: None,
+                champion: None,
             }],
             ..Store::default()
         }
@@ -321,7 +330,7 @@ mod tests {
         let times = texts(&["1:20", "1:35", "1:50", "2:10", "2:30", "2:45"]);
         let starts = texts(&["1:10.0", "1:26", "", "", "", ""]);
         store
-            .update_reference("ref-1", "n".into(), &times, &starts, NO_VIDEO)
+            .update_reference("ref-1", "n".into(), "", &times, &starts, NO_VIDEO)
             .unwrap();
         let sources = &store.references[0].fight_start_sources;
         assert_eq!(sources[0], Some(StartSource::Mark));
@@ -335,12 +344,20 @@ mod tests {
         let times = texts(&["1:21", "1:36", "1:51", "2:11", "2:31", "2:46.5"]);
         let starts = texts(&["1:10", "", "", "", "", ""]);
         store
-            .update_reference("ref-1", "新しい名前".into(), &times, &starts, NO_VIDEO)
+            .update_reference(
+                "ref-1",
+                "新しい名前".into(),
+                " Talon ",
+                &times,
+                &starts,
+                NO_VIDEO,
+            )
             .unwrap();
         assert_eq!(store.references.len(), 1);
         let r = &store.references[0];
         assert_eq!((r.id.as_str(), r.route_id.as_str()), ("ref-1", "red-6"));
         assert_eq!(r.name, "新しい名前");
+        assert_eq!(r.champion.as_deref(), Some("Talon"));
         assert_eq!(r.kills, [81.0, 96.0, 111.0, 131.0, 151.0, 166.5]);
         assert_eq!(r.fight_starts[0], Some(70.0));
         assert!(r.fight_starts[1..].iter().all(Option::is_none));
@@ -356,15 +373,15 @@ mod tests {
         let times = texts(&["1:21", "1:36", "1:51", "2:11", "2:31", "2:46"]);
         let late_start = texts(&["1:30", "", "", "", "", ""]);
         assert_eq!(
-            store.update_reference("gone", "x".into(), &times, &blank, NO_VIDEO),
+            store.update_reference("gone", "x".into(), "", &times, &blank, NO_VIDEO),
             Err("お手本が見つかりません".into())
         );
         assert_eq!(
-            store.update_reference("ref-1", "x".into(), &times[..5], &blank[..5], NO_VIDEO),
+            store.update_reference("ref-1", "x".into(), "", &times[..5], &blank[..5], NO_VIDEO),
             Err("キャンプの数だけ時刻を入れてください".into())
         );
         assert_eq!(
-            store.update_reference("ref-1", "x".into(), &times, &late_start, NO_VIDEO),
+            store.update_reference("ref-1", "x".into(), "", &times, &late_start, NO_VIDEO),
             Err("殴り始めは、そのキャンプの撃破より前にしてください".into())
         );
         assert_eq!(store, before);
@@ -377,7 +394,7 @@ mod tests {
         let blank = texts(&["", "", "", "", "", ""]);
         let video = ("https://youtu.be/dQw4w9WgXcQ?t=10", "1:02:03");
         store
-            .update_reference("ref-1", "n".into(), &times, &blank, video)
+            .update_reference("ref-1", "n".into(), "", &times, &blank, video)
             .unwrap();
         let r = &store.references[0];
         assert_eq!(
@@ -394,14 +411,14 @@ mod tests {
         ] {
             assert!(
                 store
-                    .update_reference("ref-1", "x".into(), &times, &blank, video)
+                    .update_reference("ref-1", "x".into(), "", &times, &blank, video)
                     .is_err()
             );
         }
         assert_eq!(store, before);
 
         store
-            .update_reference("ref-1", "n".into(), &times, &blank, ("", "1:00"))
+            .update_reference("ref-1", "n".into(), "", &times, &blank, ("", "1:00"))
             .unwrap();
         assert_eq!(store.references[0].video_url, None);
         assert_eq!(store.references[0].video_anchor, None);
@@ -415,6 +432,7 @@ mod tests {
         let mut store = store_with_reference();
         store.references[0].video_url = Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ".into());
         store.references[0].video_anchor = Some(250.5);
+        store.references[0].champion = Some("Talon".into());
         store.save(&path).unwrap();
         assert_eq!(Store::load(&path), store);
 
@@ -427,6 +445,7 @@ mod tests {
         let old = Store::load(&path);
         assert_eq!(old.references[0].video_url, None);
         assert_eq!(old.references[0].video_anchor, None);
+        assert_eq!(old.references[0].champion, None);
         fs::remove_dir_all(dir).unwrap();
     }
 

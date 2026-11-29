@@ -518,6 +518,7 @@ mod tests {
             status: TrialStatus::Completed,
             marks: Vec::new(),
             recording: None,
+            champion: None,
         };
         // Raptors attacked at 80, left at 95, red attacked at 96.5 (Shift+A
         // and a second A both put it on red), raptors died at 100.
@@ -545,6 +546,7 @@ mod tests {
             video_url: None,
             video_anchor: None,
             video_offset: None,
+            champion: None,
         };
         let rows = trial_rows(&[Raptors, Red], &trial, Some(&reference));
         assert!(close(rows[0].fight, 20.0));

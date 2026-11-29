@@ -1,0 +1,89 @@
+// Run with `pnpm test` (Node's test runner strips the types).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  type CampStats,
+  type Stats,
+  type StatsFilter,
+  championOptions,
+  championValue,
+  parseChampion,
+  parsePeriod,
+  periodValue,
+  spread,
+  statsBody,
+} from "../src/stats.ts";
+
+const filter: StatsFilter = { champion: "all", period: "all", include_aborted: false };
+
+const camp = (over: Partial<CampStats> = {}): CampStats => ({
+  camp: "blue",
+  kill: { count: 3, best: 78, mean: 79, sd: 1 },
+  segment: { count: 3, best: 23, mean: 24, sd: 1 },
+  travel: null,
+  fight: null,
+  ref_kill: null,
+  ref_segment: null,
+  kill_mean_delta: null,
+  kill_best_delta: null,
+  segment_mean_delta: null,
+  ...over,
+});
+
+const stats = (over: Partial<Stats> = {}): Stats => ({
+  trials: 3,
+  aborted: 0,
+  rows: [camp(), camp({ camp: "gromp", segment: { count: 3, best: 18, mean: 21, sd: 2.5 } })],
+  most_variable: 1,
+  champions: ["Talon"],
+  has_unknown_champion: false,
+  ...over,
+});
+
+test("filters round-trip through their select values", () => {
+  for (const p of ["all", "today", { last: 10 }] as const) assert.deepEqual(parsePeriod(periodValue(p)), p);
+  for (const c of ["all", "unknown", { is: "Talon" }] as const) assert.deepEqual(parseChampion(championValue(c)), c);
+  assert.equal(parsePeriod("bogus"), "all");
+});
+
+test("champion choices add unknown only when some trial has none, and keep the chosen one", () => {
+  assert.deepEqual(championOptions(stats(), "all").map(([v]) => v), ["all", "is:Talon"]);
+  assert.deepEqual(
+    championOptions(stats({ has_unknown_champion: true }), { is: "Kayn" }).map(([v]) => v),
+    ["all", "is:Talon", "is:Kayn", "unknown"],
+  );
+});
+
+test("one value has no spread", () => {
+  assert.equal(spread({ count: 2, best: 1, mean: 2, sd: 1.44 }), "±1.4秒");
+  assert.match(spread({ count: 1, best: 1, mean: 1, sd: null }), /—/);
+});
+
+test("the most variable camp is named and its spread marked", () => {
+  const html = statsBody(stats(), filter);
+  assert.match(html, /一番ばらつく区間: <strong>グロンプ<\/strong> ±2\.5秒/);
+  assert.match(html, /<td class="worst">±2\.5秒<\/td>/);
+  // The overall time is the last camp's kill.
+  assert.match(html, /総合タイム（グロンプの撃破）: ベスト <strong>1:18\.0<\/strong>/);
+  // No reference: no delta columns.
+  assert.doesNotMatch(html, /お手本差/);
+});
+
+test("reference deltas appear when a reference is selected", () => {
+  const rows = [camp({ ref_kill: 77, kill_mean_delta: 2, kill_best_delta: 1, segment_mean_delta: 2 })];
+  const html = statsBody(stats({ rows, most_variable: null }), filter);
+  assert.match(html, /お手本差 平均 <span class="slower">\+2\.0<\/span> \/ ベスト <span class="slower">\+1\.0<\/span>/);
+  assert.match(html, /colspan="5"/);
+});
+
+test("travel and fight say how many trials they come from", () => {
+  const rows = [camp({ travel: { count: 2, best: 1, mean: 2, sd: 1 } })];
+  const html = statsBody(stats({ rows, most_variable: null }), filter);
+  assert.match(html, /2\.0秒 ±1\.0<span class="count">（2件）<\/span>/);
+});
+
+test("aborted trials are counted in the header line only when included", () => {
+  assert.match(statsBody(stats({ trials: 5, aborted: 2 }), { ...filter, include_aborted: true }), /完走 3 件、中断 2 件/);
+  assert.match(statsBody(stats({ trials: 0 }), filter), /完走した試行がない/);
+});
