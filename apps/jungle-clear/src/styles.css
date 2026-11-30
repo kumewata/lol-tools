@@ -645,3 +645,20 @@ dialog.guide ol {
   font-weight: normal;
   white-space: nowrap;
 }
+
+/* The reference form's video for entering times by key. */
+.capture {
+  flex-basis: 100%;
+}
+
+.capture:focus {
+  outline: none;
+}
+
+.capture .ref-video-head .hint {
+  font-variant-numeric: tabular-nums;
+}
+
+#capture-note:empty {
+  display: none;
+}

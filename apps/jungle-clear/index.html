@@ -42,9 +42,22 @@
         <h4>ルートとお手本を選ぶ</h4>
         <ul>
           <li><strong>ルート</strong>：上部の「ルート」で選ぶ。組み込みは「赤始動 6 キャンプ」と「青始動 6 キャンプ」。ほかの順番は「ルートを作る」でキャンプを順に押して保存する。キャンプを 1 つだけにすると、そのキャンプの反復練習になる。</li>
-          <li><strong>お手本</strong>：比べる相手のタイム。上部の「お手本」で選ぶ。「お手本タイムの入力」で各キャンプの撃破時刻を入れて作るか、「この試行をお手本にする」で自分の完走した試行から作る。お手本を選ばないと、表に差が出ない。</li>
+          <li><strong>お手本</strong>：比べる相手のタイム。上部の「お手本」で選ぶ。「お手本タイムの入力」で各キャンプの撃破時刻を入れて作るか（手で打つか、下の「動画を見ながら入力」）、「この試行をお手本にする」で自分の完走した試行から作る。お手本を選ばないと、表に差が出ない。</li>
           <li><strong>チャンピオン</strong>：試行を始めたときに API から取って自動で記録する。入力は要らない。お手本には任意で入れる。</li>
         </ul>
+        <h4>お手本を動画を見ながら入れる</h4>
+        <p>「お手本の動画（任意）」に YouTube の URL を入れて「動画を見ながら入力」を押すと、入力欄の下で動画が再生され、キーで時刻を入れられる。入れ先のキャンプは選んでいるルートの順で決まり、動画の下のキーの行に出る。</p>
+        <table class="guide-keys">
+          <tbody>
+            <tr><th><kbd>S</kbd></th><td>いまの場面を 1 つ目のキャンプの殴り始めとして合わせる。殴り始めが空なら出現（0:55、グロンプは 1:07）として合わせる。最初に押す。</td></tr>
+            <tr><th><kbd>K</kbd></th><td>撃破。撃破が空いている最初のキャンプに入る。</td></tr>
+            <tr><th><kbd>A</kbd></th><td>殴り始め（任意）。次に倒すキャンプから先で、殴り始めが空いている最初のキャンプに入る。</td></tr>
+            <tr><th><kbd>Z</kbd></th><td>直前のキー入力を取り消す。</td></tr>
+            <tr><th><kbd>,</kbd> <kbd>.</kbd> / <kbd>←</kbd> <kbd>→</kbd></th><td>止めて 0.1 秒動かす／2 秒動かす。</td></tr>
+            <tr><th><kbd>&lt;</kbd> <kbd>&gt;</kbd> / <kbd>Space</kbd></th><td>再生速度を下げる、上げる／再生と停止。</td></tr>
+          </tbody>
+        </table>
+        <p>入った値は欄で直せる。保存はふつうの入力と同じく「保存して選ぶ」で行う。</p>
         <h4>時間の基準</h4>
         <p>
           表の時刻は、試行の開始（ゲーム開始か最後の時間リセット）を 0:00 とした経過時間である。キャンプは 0:55 に初めて湧く（グロンプだけ 1:07）。1 つ目のキャンプの区間は、この湧きの時刻から測る。
@@ -235,6 +248,9 @@
           各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
           お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。動画で最初のキャンプを殴り始めた瞬間に止めて、その動画の時刻を入れる。お手本に最初のキャンプの殴り始めがなければ、キャンプが出現した瞬間（0:55、グロンプは 1:07）で合わせる。
         </p>
+        <p class="hint">
+          「動画を見ながら入力」で、URL の動画をここで再生しながらキーで入れられる。最初のキャンプを殴り始めた瞬間に <kbd>S</kbd>（そこを 0:55 とする）、撃破のたびに <kbd>K</kbd>、殴り始めは <kbd>A</kbd>（任意）。ルートの順に、空いている欄へ入る。間違えたら <kbd>Z</kbd> で 1 つ戻すか、欄を直接直す。
+        </p>
         <form id="reference-form">
           <p id="reference-editing" class="editing" hidden>
             <span id="reference-editing-text"></span>
@@ -253,6 +269,31 @@
               ><span id="reference-video-anchor-label">最初のキャンプを殴り始めた場面が動画の</span>
               <input id="reference-video-anchor" placeholder="例: 4:13" size="8"
             /></label>
+            <button id="capture-open" type="button" title="URL の動画をここで再生し、キーで時刻を入れる">動画を見ながら入力</button>
+            <div id="capture" class="ref-video capture" tabindex="-1" hidden>
+              <p class="ref-video-head">
+                <span id="capture-at" class="hint"></span>
+                <span id="capture-rates">
+                  <button type="button" data-rate="0.25">0.25 倍</button>
+                  <button type="button" data-rate="0.5">0.5 倍</button>
+                  <button type="button" data-rate="1">1 倍</button>
+                </span>
+                <button id="capture-clear" type="button" title="撃破と殴り始めの欄を空にする（Z で戻せる）">時刻を空にする</button>
+                <button id="capture-close" type="button">閉じる</button>
+              </p>
+              <div class="frame">
+                <iframe
+                  id="capture-frame"
+                  title="お手本の動画（入力用）"
+                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                  allowfullscreen
+                  referrerpolicy="strict-origin-when-cross-origin"
+                ></iframe>
+              </div>
+              <p id="capture-keys" class="keys"></p>
+              <p id="capture-last" class="hint"></p>
+              <p id="capture-note" class="error"></p>
+            </div>
           </fieldset>
           <button id="reference-submit" type="submit">保存して選ぶ</button>
         </form>

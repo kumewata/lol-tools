@@ -52,22 +52,48 @@ export function videoSecond(t: number, offset: number, lead = 0): number {
   return Math.max(0, t + offset - lead);
 }
 
-/** The video id of a stored reference URL (`https://www.youtube.com/watch?v=<id>`), or null. */
+/** Hosts a reference video may be on, with the paths that carry the id (`YOUTUBE_HOSTS` in src-tauri/src/model.rs). */
+const YOUTUBE_PATHS: Record<string, string[]> = {
+  "youtube.com": ["watch", "embed/", "shorts/", "live/"],
+  "www.youtube.com": ["watch", "embed/", "shorts/", "live/"],
+  "m.youtube.com": ["watch", "embed/", "shorts/", "live/"],
+  "youtu.be": [""],
+  "youtube-nocookie.com": ["embed/"],
+  "www.youtube-nocookie.com": ["embed/"],
+};
+
+/**
+ * The video id of a YouTube URL as `youtube_video_id` reads it (a stored
+ * `https://www.youtube.com/watch?v=<id>`, or a typed `youtu.be/<id>` and the
+ * like, with or without `https://`), or null.
+ */
 export function videoId(url: string | null | undefined): string | null {
-  if (!url) return null;
+  if (!url?.trim()) return null;
+  let parsed: URL;
   try {
-    const id = new URL(url).searchParams.get("v");
-    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    const text = url.trim();
+    parsed = new URL(/^[a-z]+:\/\//i.test(text) ? text : `https://${text}`);
   } catch {
     return null;
   }
+  const paths = YOUTUBE_PATHS[parsed.hostname];
+  if (!paths || !/^https?:$/.test(parsed.protocol) || parsed.username || parsed.port) return null;
+  const path = parsed.pathname.slice(1);
+  const id =
+    path === "watch" && paths.includes("watch")
+      ? parsed.searchParams.get("v")
+      : paths
+          .filter((p) => p !== "watch")
+          .map((p) => (path.startsWith(p) ? path.slice(p.length).replace(/\/+$/, "") : null))
+          .find((id) => id !== null);
+  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
 }
 
 /** The embedded player for video `id` from `seconds`, on youtube-nocookie.com. */
-export function embedUrl(id: string, seconds: number): string {
+export function embedUrl(id: string, seconds: number, autoplay = true): string {
   const params = new URLSearchParams({
     start: String(Math.floor(Math.max(0, seconds))),
-    autoplay: "1",
+    autoplay: autoplay ? "1" : "0",
     enablejsapi: "1",
     playsinline: "1",
     rel: "0",
