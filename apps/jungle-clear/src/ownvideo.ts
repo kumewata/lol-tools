@@ -11,18 +11,26 @@ import type { OwnMoment } from "./splits.ts";
 export type ReviewRequest = { trialId: number; at?: { row: number; moment: OwnMoment } };
 
 let recorded = new Set<number>();
+/** Whether `recorded` has been read at least once. */
+let known = false;
 
 /** Asks which trials have a recording; tells the window when that changed. */
 export async function refreshRecorded(rescan = false) {
   try {
     const ids = await invoke<number[]>("review_recorded", { rescan });
     const next = new Set(ids);
-    const changed = next.size !== recorded.size || ids.some((id) => !recorded.has(id));
+    const changed = !known || next.size !== recorded.size || ids.some((id) => !recorded.has(id));
     recorded = next;
+    known = true;
     if (changed) window.dispatchEvent(new Event("recorded-trials"));
   } catch {
     // Without the list the own times stay plain; "録画で見る" still works.
   }
+}
+
+/** Whether finished trial `trialId` surely has no recording: false until the list is read. */
+export function lacksRecording(trialId: number): boolean {
+  return known && !recorded.has(trialId);
 }
 
 /** The split table's `ownVideo` for trial `trialId`, or undefined when it has no recording. */

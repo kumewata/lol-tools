@@ -543,6 +543,13 @@ button.link {
   font-size: 0.85rem;
 }
 
+/* "録画なし" in place of "録画で見る" when the trial's recording is not found. */
+.no-recording {
+  margin-left: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 #review-nearby {
   margin: 0.25rem 0 0.75rem;
   padding-left: 1.25rem;
