@@ -77,6 +77,13 @@
         <p>
           自動の区切りが外れたら、「現在の試行」の「手動で区切る」と「直前の区切りを取り消す」で直す。無限ゴールドを有効にするとゴールドが増えないので、撃破を自動で検知できない。
         </p>
+        <h4>試行を付け替える・消す</h4>
+        <p>「これまでの試行」の各試行の見出しにあるボタンで直す。どちらも確認のダイアログが出て、確かめてから実行する。</p>
+        <ul>
+          <li><strong>ルートを変える</strong>：違うルートを選んだまま走った試行を、実際に走ったルートの試行にする。撃破の順番はそのままで、キャンプ名を新しいルートの順に振り直す。録画の印と殴り始めも順番どおりに付いていく。区間、お手本との差、集計は新しいルートで計算し直し、試行はそのルートの「これまでの試行」に移る。完走した試行はキャンプ数が同じルートにだけ、中断した試行は撃破と印がキャンプに収まるルートにだけ付け替えられる。</li>
+          <li><strong>消す</strong>：試行を表と集計から外す。元に戻せない。録画ファイルは消さず、その試行から作ったお手本も残る。</li>
+        </ul>
+        <p>「現在の試行」は、リセットで区切られて「これまでの試行」に移ってから直す。</p>
         <h4>湧く前の撃破の除外</h4>
         <p>
           キャンプが湧く前のゴールドの増加（リセット直後の購入の取り消しや売却）は、撃破にしない。前の版で記録された湧く前の撃破は、表と集計でその撃破から先を数えず、「これまでの試行」に「湧く前の撃破 N 件を除外」と出す。そうした試行はお手本にできない。
@@ -158,6 +165,18 @@
           <li>しばらく回したら、期間を「直近 10 回」にして、そのキャンプの平均とばらつきが変わったかを見る。</li>
         </ol>
       </section>
+    </dialog>
+
+    <dialog id="trial-dialog" class="trial-dialog" aria-labelledby="trial-dialog-title">
+      <h2 id="trial-dialog-title"></h2>
+      <p id="trial-dialog-what"></p>
+      <label id="trial-dialog-route-field">新しいルート <select id="trial-dialog-route"></select></label>
+      <div id="trial-dialog-preview"></div>
+      <p id="trial-dialog-note" class="hint"></p>
+      <div class="actions">
+        <button id="trial-dialog-cancel" type="button">キャンセル</button>
+        <button id="trial-dialog-ok" type="button"></button>
+      </div>
     </dialog>
 
     <p id="error" class="error" hidden></p>

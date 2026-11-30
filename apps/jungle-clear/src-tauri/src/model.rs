@@ -271,6 +271,28 @@ impl Trial {
             .count()
     }
 
+    /// Whether the trial can be filed under a route of `camps` camps. Kills,
+    /// hits and marks are kept by camp index, so moving keeps their order and
+    /// only renames the camps. Nothing may fall off the end, and a completed
+    /// trial needs the same number of camps so that it stays completed.
+    pub fn fits_route(&self, camps: usize) -> Result<(), String> {
+        let kills = self.kills.len();
+        if self.status == TrialStatus::Completed && kills != camps {
+            return Err(format!(
+                "完走した試行は、キャンプ数が同じ（{kills}）ルートにだけ付け替えられます"
+            ));
+        }
+        if kills > camps {
+            return Err(format!(
+                "撃破が {kills} 件あるので、キャンプが {camps} のルートには付け替えられません"
+            ));
+        }
+        if self.marks.iter().any(|m| self.camp_of(m) >= camps) {
+            return Err("印を付けたキャンプが新しいルートにないので付け替えられません".into());
+        }
+        Ok(())
+    }
+
     /// A reference with this trial's kills and fight starts on the in-game
     /// clock. `None` unless the trial finished its route.
     pub fn to_reference(&self, id: String, name: String) -> Option<Reference> {
