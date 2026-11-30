@@ -141,7 +141,9 @@ pub struct Trial {
     /// Marks set while reviewing the recording, in the order they were set.
     #[serde(default)]
     pub marks: Vec<Mark>,
-    /// Id of the recording (a LoL Guide folder name) matched to the trial.
+    /// Id of the recording (a folder under `<Videos>/Jungle Clear`) being
+    /// made when the trial started. Trials saved before this app recorded
+    /// may hold a LoL Guide id, which no longer resolves.
     #[serde(default)]
     pub recording: Option<String>,
     /// The champion played, as Data Dragon's id ("Talon", "MonkeyKing"), read

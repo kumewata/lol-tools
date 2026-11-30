@@ -60,6 +60,24 @@ header {
   color: var(--panel);
 }
 
+/* Recording state next to the switch: red while recording, a red outline
+   when it cannot record (the reason is in the tooltip). */
+.record-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.record-status.recording {
+  background: var(--slower);
+  color: var(--panel);
+}
+
+.record-status.error {
+  border: 1px solid var(--slower);
+  color: var(--slower);
+}
+
 .status.other-mode {
   background: var(--ref);
   color: var(--panel);

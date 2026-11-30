@@ -74,9 +74,17 @@ type Snapshot = {
   history: TrialView[];
   stats_filter: StatsFilter;
   stats: Stats;
+  recording: RecordStatus;
+};
+/** Recording of the game window, as `RecordStatus` in src-tauri/src/capture/mod.rs. */
+type RecordStatus = {
+  enabled: boolean;
+  supported: boolean;
+  recording: string | null;
+  error: string | null;
 };
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const $ =<T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 function lastKill(trial: TrialView): number | null {
   const done = trial.rows.filter((r) => r.kill !== null);
@@ -182,6 +190,7 @@ function render(s: Snapshot) {
     ? `練習ツール以外のモード（${s.other_mode || "不明"}）なので記録していません。記録は練習ツールのときだけ行います。`
     : "";
   $("clock").textContent = clock(s.trial_time);
+  renderRecording(s.recording);
 
   setOptions($("route"), s.routes.map((r) => [r.id, r.name]), s.route.id);
   setOptions(
@@ -291,6 +300,26 @@ function renderStats(s: Snapshot) {
   if ($("champion-names").innerHTML !== names) $("champion-names").innerHTML = names;
 }
 
+/** The header's recording switch and what the recorder is doing. */
+function renderRecording(r: RecordStatus) {
+  const toggle = $<HTMLInputElement>("record-enabled");
+  toggle.checked = r.enabled;
+  toggle.disabled = !r.supported;
+  const status = $("record-status");
+  const text = !r.supported
+    ? "録画は Windows のみ"
+    : r.recording
+      ? "録画中"
+      : r.enabled && r.error
+        ? "録画できない"
+        : "";
+  status.textContent = text;
+  status.title = r.error ?? "";
+  status.hidden = text === "";
+  status.classList.toggle("recording", r.recording !== null);
+  status.classList.toggle("error", r.recording === null && r.error !== null);
+}
+
 /** Saves the stats filter with one field changed. */
 function setStatsFilter(change: Partial<StatsFilter>) {
   if (latest) void call("set_stats_filter", { filter: { ...latest.stats_filter, ...change } });
@@ -380,6 +409,9 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   $("route").addEventListener("change", (e) =>
     call("select_route", { routeId: (e.target as HTMLSelectElement).value }),
+  );
+  $("record-enabled").addEventListener("change", (e) =>
+    call("set_recording", { enabled: (e.target as HTMLInputElement).checked }),
   );
   $("reference").addEventListener("change", (e) =>
     call("select_reference", { referenceId: (e.target as HTMLSelectElement).value || null }),

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type { OwnMoment } from "./splits.ts";
 
-// Which finished trials have a LoL Guide recording, so the trial history and
+// Which finished trials have a recording, so the trial history and
 // the current trial link their own times to it only where it can play them.
 // A click opens the trial in the recording review (src/review.ts) and plays
 // that moment.

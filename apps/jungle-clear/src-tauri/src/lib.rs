@@ -1,3 +1,4 @@
+mod capture;
 mod compare;
 mod live;
 mod model;
@@ -12,9 +13,10 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_opener::OpenerExt;
 
+use capture::{RecordStatus, Recorder, TimelineSample};
 use compare::{Breakdown, Loss, SplitRow, biggest_loss, breakdown, trial_rows};
 use model::{
     Camp, Reference, Route, Trial, manual_sources, parse_champion, parse_reference_times,
@@ -42,6 +44,7 @@ struct App {
     failures: u32,
     /// Minutes the window's clock is ahead of UTC, for where "today" begins.
     utc_offset_min: i32,
+    recorder: Recorder,
 }
 
 #[derive(Serialize, PartialEq)]
@@ -77,6 +80,7 @@ struct Snapshot {
     stats_filter: StatsFilter,
     /// The route's stats under `stats_filter`, against the selected reference.
     stats: Stats,
+    recording: RecordStatus,
 }
 
 fn now_ms() -> u64 {
@@ -86,7 +90,8 @@ fn now_ms() -> u64 {
 }
 
 impl App {
-    fn new(path: PathBuf) -> Self {
+    /// `recordings`: where recordings go (`None` without a video folder).
+    fn new(path: PathBuf, recordings: Option<PathBuf>) -> Self {
         let store = Store::load(&path);
         let route = store.active_route();
         let tracker = Tracker::new(
@@ -104,21 +109,36 @@ impl App {
             other_mode: None,
             failures: 0,
             utc_offset_min: 0,
+            recorder: Recorder::new(recordings),
         }
     }
 
-    /// Takes one poll's result. Only a practice tool game reaches the
-    /// tracker; any other mode closes the running trial and records nothing.
-    fn observe(&mut self, result: Result<live::Reading, String>, now_ms: u64) {
+    /// Takes one poll's result, read at tick `read_at` (see `capture`). Only
+    /// a practice tool game reaches the tracker and the recorder; any other
+    /// mode closes the running trial, finishes the recording and records
+    /// nothing.
+    fn observe(&mut self, result: Result<live::Reading, String>, now_ms: u64, read_at: i64) {
         match result {
             Ok(live::Reading::Practice { sample, champion }) => {
                 self.failures = 0;
                 self.connected = true;
                 self.other_mode = None;
                 self.game_time = Some(sample.game_time);
+                let settings = self.store.settings.recording.clone();
+                let recording = self.recorder.sample(
+                    &settings,
+                    TimelineSample {
+                        tick: read_at,
+                        game_time: sample.game_time,
+                        gold: sample.gold,
+                        level: sample.level,
+                    },
+                    now_ms,
+                );
                 let closed = self.tracker.feed(sample);
                 self.tracker.stamp_start(now_ms);
                 self.tracker.stamp_champion(champion.as_deref());
+                self.tracker.stamp_recording(recording.as_deref());
                 self.record(closed);
             }
             Ok(live::Reading::OtherMode(mode)) => {
@@ -128,6 +148,7 @@ impl App {
                 self.game_time = None;
                 let closed = self.tracker.disconnect();
                 self.record(closed);
+                self.recorder.stop();
             }
             Err(_) => {
                 self.failures += 1;
@@ -137,6 +158,7 @@ impl App {
                     self.game_time = None;
                     let closed = self.tracker.disconnect();
                     self.record(closed);
+                    self.recorder.stop();
                 }
             }
         }
@@ -224,6 +246,7 @@ impl App {
             stats_filter: self.store.settings.stats.clone(),
             stats,
             route,
+            recording: self.recorder.status(&self.store.settings.recording),
         }
     }
 
@@ -269,6 +292,20 @@ fn get_snapshot(app: Shared, utc_offset_minutes: Option<i32>) -> Result<Snapshot
 fn set_stats_filter(app: Shared, filter: StatsFilter) -> Result<Snapshot, String> {
     with_app(&app, |a| {
         a.store.settings.stats = filter;
+        a.save();
+        Ok(())
+    })
+}
+
+/// Turns recording on or off and keeps it for the next run. Turning it off
+/// finishes the recording being made.
+#[tauri::command]
+fn set_recording(app: Shared, enabled: bool) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        a.store.settings.recording.enabled = enabled;
+        if !enabled {
+            a.recorder.stop();
+        }
         a.save();
         Ok(())
     })
@@ -465,11 +502,15 @@ async fn poll(handle: AppHandle) {
     let client = live::client();
     let mut last_emitted = None;
     loop {
+        let sent = capture::ticks_now();
         let result = live::fetch(&client).await;
+        // The game read its clock somewhere during the request; the middle
+        // is the best guess, which takes out half the round trip.
+        let read_at = sent + (capture::ticks_now() - sent) / 2;
         let snapshot = {
             let state = handle.state::<Mutex<App>>();
             let Ok(mut app) = state.lock() else { return };
-            app.observe(result, now_ms());
+            app.observe(result, now_ms(), read_at);
             app.snapshot()
         };
         if last_emitted.as_ref() != Some(&snapshot) {
@@ -486,14 +527,18 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("store.json");
-            app.manage(Mutex::new(App::new(path)));
-            app.manage(Mutex::new(review::ReviewState::default()));
+            let recordings = review::recordings_dir(app.handle());
+            let state = App::new(path, recordings);
+            let changes = state.recorder.changes();
+            app.manage(Mutex::new(state));
+            app.manage(Mutex::new(review::ReviewState::new(changes)));
             tauri::async_runtime::spawn(poll(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             set_stats_filter,
+            set_recording,
             select_route,
             save_route,
             select_reference,
@@ -510,8 +555,16 @@ pub fn run() {
             review::review_set_mark,
             review::review_undo_mark,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|handle, event| {
+            // Finish the video and its files before the process goes.
+            if let RunEvent::Exit = event
+                && let Ok(mut app) = handle.state::<Mutex<App>>().lock()
+            {
+                app.recorder.stop();
+            }
+        });
 }
 
 #[cfg(test)]
@@ -523,7 +576,9 @@ mod tests {
     fn app(name: &str) -> App {
         let dir = std::env::temp_dir().join(format!("jungle-clear-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        App::new(dir.join("store.json"))
+        // A recordings folder of its own: nothing may be recorded into it
+        // outside the practice tool (and on this OS, at all).
+        App::new(dir.join("store.json"), Some(dir.join("recordings")))
     }
 
     /// A trial start, then one camp's gold well after every camp spawned,
@@ -556,7 +611,7 @@ mod tests {
     fn practice_tool_records_a_kill() {
         let mut app = app("practice");
         for s in one_kill() {
-            app.observe(practice(s), 1);
+            app.observe(practice(s), 1, 0);
         }
         assert_eq!(app.store.trials.len(), 1);
         assert_eq!(app.store.trials[0].kills.len(), 1);
@@ -569,7 +624,7 @@ mod tests {
     fn other_modes_record_nothing() {
         let mut app = app("other-mode");
         for _ in one_kill() {
-            app.observe(Ok(Reading::OtherMode("CLASSIC".to_string())), 1);
+            app.observe(Ok(Reading::OtherMode("CLASSIC".to_string())), 1, 0);
         }
         assert!(app.store.trials.is_empty());
         assert!(app.tracker.current().is_none());
@@ -578,22 +633,25 @@ mod tests {
         assert_eq!(snapshot.other_mode.as_deref(), Some("CLASSIC"));
         assert_eq!(snapshot.game_time, None);
         assert!(snapshot.current.is_none());
+        // Nor is the screen recorded.
+        assert_eq!(snapshot.recording.recording, None);
+        assert!(!app.path.with_file_name("recordings").exists());
     }
 
     #[test]
     fn leaving_the_practice_tool_closes_the_trial() {
         let mut app = app("leave-practice");
         for s in one_kill() {
-            app.observe(practice(s), 1);
+            app.observe(practice(s), 1, 0);
         }
-        app.observe(Ok(Reading::OtherMode("CLASSIC".to_string())), 1);
+        app.observe(Ok(Reading::OtherMode("CLASSIC".to_string())), 1, 0);
         assert!(app.tracker.current().is_none());
         assert_eq!(app.store.trials.len(), 1);
         // A manual split has no trial to go to.
         app.tracker.manual_split();
         assert!(app.tracker.current().is_none());
         // Back in the practice tool, recording resumes.
-        app.observe(practice(one_kill()[0]), 1);
+        app.observe(practice(one_kill()[0]), 1, 0);
         assert_eq!(app.snapshot().other_mode, None);
         assert!(app.tracker.current().is_some());
     }
@@ -601,9 +659,9 @@ mod tests {
     #[test]
     fn disconnect_clears_the_mode() {
         let mut app = app("disconnect-mode");
-        app.observe(Ok(Reading::OtherMode("ARAM".to_string())), 1);
+        app.observe(Ok(Reading::OtherMode("ARAM".to_string())), 1, 0);
         for _ in 0..DISCONNECT_AFTER {
-            app.observe(Err("gone".to_string()), 1);
+            app.observe(Err("gone".to_string()), 1, 0);
         }
         let snapshot = app.snapshot();
         assert!(!snapshot.connected);

@@ -1,22 +1,18 @@
-//! Reads the recordings the LoL Guide app saves under `<Videos>/LoL Guide/<id>/`.
+//! Reads the recordings this app saves under `<Videos>/Jungle Clear/<id>/`
+//! (written by `capture`). Anything unreadable is skipped: a trial without a
+//! readable recording simply has no recording.
 //!
-//! LoL Guide's file layout is private and may change, so every assumption
-//! about it lives in this module. Anything unreadable is skipped: a trial
-//! without a readable recording simply has no recording.
-//!
-//! Only `recording.json` and `timeline.json` are read. `telemetry.ndjson`
-//! carries the same `gameTime`/`videoMs` pairs plus the whole Live Client
-//! Data payload (Riot IDs included) and can be hundreds of MB, so it is not.
-//!
-//! Format seen in LoL Guide recordings from 2026-11:
-//! - `recording.json`: `id`, `startedAt` (UTC, RFC 3339 with `Z`),
-//!   `durationMs`, `status` (`"ready"` when finished) and `markers`
-//!   (`gameTime` seconds + `videoMs` milliseconds; no camp kills).
-//! - `timeline.json`: an array sampled about every 0.5 s with `videoMs`
-//!   (milliseconds into `video.mp4`), `gameTime` (seconds, the same raw clock
-//!   as the Live Client Data API, so practice-tool resets do not rewind it)
+//! - `recording.json`: `id`, `startedAt` (UTC, RFC 3339 with `Z`), `status`
+//!   (`"recording"` while being made and after a crash, then `"ready"`) and,
+//!   once finished, `durationMs`.
+//! - `timeline.json`: one entry per poll (every 0.25 s) with `videoMs`
+//!   (milliseconds into `video.mp4`), `gameTime` (seconds, the raw clock of
+//!   the Live Client Data API, so practice-tool resets do not rewind it),
 //!   `gold` (current gold) and `level`.
-//! - `video.mp4` next to them.
+//! - `video.mp4` next to them (fragmented, so readable while unfinished).
+//!
+//! A trial is linked to its recording by id when it starts
+//! (`Trial::recording`); nothing is matched after the fact.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,20 +20,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 /// Folder name under the user's video directory.
-pub const ROOT_DIR_NAME: &str = "LoL Guide";
+pub const ROOT_DIR_NAME: &str = "Jungle Clear";
 
-/// A gold increase at least this large counts as a possible camp kill when
-/// matching a trial to a recording (passive gold is ~1 per 0.5 s sample).
-const KILL_GOLD: f64 = 5.0;
-/// How far (game seconds) a recorded gold increase may be from a trial's kill.
-const KILL_TOLERANCE: f64 = 1.0;
-/// Share of a trial's kills that must line up with the recording's gold.
-const MIN_KILL_SHARE: f64 = 0.75;
-/// How far (game seconds) from a trial's start the recording must show a
-/// fresh start (level 1, starting gold).
-const START_TOLERANCE: f64 = 1.5;
-/// Most gold a fresh start shows (500 plus a little passive gold).
-const START_GOLD: f64 = 510.0;
 /// How far (game seconds) outside the synced range a time may be extrapolated.
 const EXTRAPOLATE: f64 = 5.0;
 
@@ -48,10 +32,6 @@ struct RecordingFile {
     started_at: String,
     #[serde(default)]
     duration_ms: Option<f64>,
-    #[serde(default)]
-    status: Option<String>,
-    #[serde(default)]
-    markers: Vec<SyncFile>,
 }
 
 #[derive(Deserialize)]
@@ -85,7 +65,7 @@ pub struct Recording {
     pub sync: Vec<SyncPoint>,
 }
 
-/// Reads every finished recording under `root`. Unreadable ones are skipped.
+/// Reads every recording under `root`. Unreadable ones are skipped.
 pub fn scan(root: &Path) -> Vec<Recording> {
     let Ok(entries) = fs::read_dir(root) else {
         return Vec::new();
@@ -97,21 +77,16 @@ pub fn scan(root: &Path) -> Vec<Recording> {
 }
 
 /// Reads one recording folder, or `None` if it is not a usable recording.
+/// One still being made (or cut off by a crash) is read as far as it goes.
 pub fn load(dir: &Path) -> Option<Recording> {
     let meta: RecordingFile =
         serde_json::from_str(&fs::read_to_string(dir.join("recording.json")).ok()?).ok()?;
-    if meta.status.as_deref().is_some_and(|s| s != "ready") {
-        return None;
-    }
     let video = dir.join("video.mp4");
     if !video.is_file() {
         return None;
     }
-    let timeline = fs::read_to_string(dir.join("timeline.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Vec<SyncFile>>(&t).ok())
-        .filter(|t| t.len() >= 2);
-    let points = timeline.unwrap_or(meta.markers);
+    let points: Vec<SyncFile> =
+        serde_json::from_str(&fs::read_to_string(dir.join("timeline.json")).ok()?).ok()?;
     let mut sync: Vec<SyncPoint> = points
         .into_iter()
         .filter(|p| p.game_time.is_finite() && p.video_ms.is_finite())
@@ -211,84 +186,6 @@ impl Recording {
             }
         })
     }
-
-    fn covers(&self, from: f64, to: f64) -> bool {
-        match (self.sync.first(), self.sync.last()) {
-            (Some(a), Some(b)) => {
-                a.game_time - KILL_TOLERANCE <= from && to <= b.game_time + KILL_TOLERANCE
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether the recording shows a fresh start (game start or practice-tool
-    /// reset) near `t`. True when the timeline has no gold or level to tell.
-    fn starts_fresh(&self, t: f64) -> bool {
-        let near: Vec<&SyncPoint> = self
-            .sync
-            .iter()
-            .filter(|p| (p.game_time - t).abs() <= START_TOLERANCE)
-            .collect();
-        if near.iter().all(|p| p.gold.is_none() && p.level.is_none()) {
-            // Also true when the trial started just before the recording did.
-            return true;
-        }
-        near.iter()
-            .any(|p| p.level.is_none_or(|l| l <= 1.0) && p.gold.is_none_or(|g| g <= START_GOLD))
-    }
-
-    /// Share of `kills` that have a recorded gold increase nearby.
-    fn kill_share(&self, kills: &[f64]) -> f64 {
-        let gains: Vec<f64> = self
-            .sync
-            .windows(2)
-            .filter_map(|w| match (w[0].gold, w[1].gold) {
-                (Some(a), Some(b)) if b - a >= KILL_GOLD => Some(w[1].game_time),
-                _ => None,
-            })
-            .collect();
-        if kills.is_empty() {
-            return 0.0;
-        }
-        let hits = kills
-            .iter()
-            .filter(|&&k| gains.iter().any(|&g| (g - k).abs() <= KILL_TOLERANCE))
-            .count();
-        hits as f64 / kills.len() as f64
-    }
-}
-
-/// Picks the recording of a trial.
-///
-/// `not_before_ms` is a wall-clock time the trial cannot precede (the app
-/// launch; the recording must end after it). `started_at` and `kills` are
-/// raw `gameTime` values. The recording must contain the kills, show a fresh
-/// start at `started_at`, and its gold must rise at most of the kills; the
-/// best such recording wins, the earlier one on a tie.
-pub fn find_for_trial<'a>(
-    recordings: &'a [Recording],
-    not_before_ms: Option<u64>,
-    started_at: f64,
-    kills: &[f64],
-) -> Option<&'a Recording> {
-    let (Some(&first), Some(&last)) = (kills.first(), kills.last()) else {
-        return None;
-    };
-    let mut best: Option<(&Recording, f64)> = None;
-    for r in recordings {
-        let ends = r.started_at_ms + r.duration_ms;
-        if not_before_ms.is_some_and(|nb| ends + 60_000 < nb)
-            || !r.covers(first, last)
-            || !r.starts_fresh(started_at)
-        {
-            continue;
-        }
-        let share = r.kill_share(kills);
-        if share >= MIN_KILL_SHARE && best.is_none_or(|(_, s)| share > s) {
-            best = Some((r, share));
-        }
-    }
-    best.map(|(r, _)| r)
 }
 
 #[cfg(test)]
@@ -313,7 +210,7 @@ mod tests {
             dir.join("recording.json"),
             format!(
                 r#"{{"id":"{id}","startedAt":"{started_at}","status":"ready","durationMs":10000,
-                "markers":[{{"id":"x","kind":"system","gameTime":0.01,"videoMs":0}}],"extra":1}}"#
+                "source":"jungle-clear","extra":1}}"#
             ),
         )
         .unwrap();
@@ -322,19 +219,13 @@ mod tests {
         dir
     }
 
-    /// Timeline sampled every 0.5 s with video 0.7 s behind game time and
-    /// +100 gold jumps at the given game times. Each jump adds a level.
-    fn timeline(until: f64, jumps: &[f64]) -> String {
+    /// Timeline sampled every 0.5 s with video 0.7 s behind game time.
+    fn timeline(until: f64) -> String {
         let mut points = Vec::new();
-        let (mut gold, mut level) = (500.0, 1);
         let mut t = 1.0;
         while t <= until {
-            if jumps.iter().any(|&j| (j - t).abs() < 0.25) {
-                gold += 100.0;
-                level += 1;
-            }
             points.push(format!(
-                r#"{{"videoMs":{},"gameTime":{t},"gold":{gold},"cs":0,"level":{level}}}"#,
+                r#"{{"videoMs":{},"gameTime":{t},"gold":500,"level":1}}"#,
                 (t - 0.7) * 1000.0
             ));
             t += 0.5;
@@ -360,7 +251,7 @@ mod tests {
     #[test]
     fn loads_and_interpolates() {
         let root = temp_dir("load");
-        write_recording(&root, "a", "2026-11-29T04:30:09.080Z", &timeline(60.0, &[]));
+        write_recording(&root, "a", "2026-11-29T04:30:09.080Z", &timeline(60.0));
         let rec = load(&root.join("a")).unwrap();
         assert_eq!(rec.started_at_ms, 1_795_926_609_080);
         assert_eq!(rec.duration_ms, 10_000);
@@ -377,10 +268,11 @@ mod tests {
     #[test]
     fn unreadable_recordings_are_skipped() {
         let root = temp_dir("broken");
-        write_recording(&root, "good", "2026-11-29T04:30:09Z", &timeline(20.0, &[]));
-        // Broken timeline falls back to the markers, which have one point only.
+        write_recording(&root, "good", "2026-11-29T04:30:09Z", &timeline(20.0));
         write_recording(&root, "bad-timeline", "2026-11-29T04:30:09Z", "{oops");
-        let no_video = write_recording(&root, "no-video", "2026-11-29T04:30:09Z", "[]");
+        // One point cannot map game time to the video.
+        write_recording(&root, "one-point", "2026-11-29T04:30:09Z", &timeline(1.0));
+        let no_video = write_recording(&root, "no-video", "2026-11-29T04:30:09Z", &timeline(20.0));
         fs::remove_file(no_video.join("video.mp4")).unwrap();
         fs::create_dir_all(root.join("empty")).unwrap();
         fs::write(root.join("stray.json"), "{}").unwrap();
@@ -391,50 +283,20 @@ mod tests {
     }
 
     #[test]
-    fn unfinished_recording_is_skipped() {
+    fn unfinished_recording_is_read_as_far_as_it_goes() {
         let root = temp_dir("status");
-        let dir = write_recording(&root, "rec", "2026-11-29T04:30:09Z", &timeline(20.0, &[]));
+        let dir = write_recording(&root, "rec", "2026-11-29T04:30:09Z", &timeline(20.0));
         let meta = fs::read_to_string(dir.join("recording.json")).unwrap();
+        // Being made, or cut off by a crash: no duration yet.
         fs::write(
             dir.join("recording.json"),
-            meta.replace(r#""ready""#, r#""recording""#),
+            meta.replace(r#""ready""#, r#""recording""#)
+                .replace(r#""durationMs":10000,"#, ""),
         )
         .unwrap();
-        assert_eq!(load(&dir), None);
+        let rec = load(&dir).unwrap();
+        // The duration is the last synced video position.
+        assert_eq!(rec.duration_ms, 19_300);
         fs::remove_dir_all(root).unwrap();
-    }
-
-    fn rec(id: &str, start_ms: u64, until: f64, jumps: &[f64]) -> Recording {
-        let root = temp_dir(id);
-        write_recording(&root, id, "1970-01-01T00:00:00Z", &timeline(until, jumps));
-        let mut r = load(&root.join(id)).unwrap();
-        r.started_at_ms = start_ms;
-        r.duration_ms = (until * 1000.0) as u64;
-        fs::remove_dir_all(root).unwrap();
-        r
-    }
-
-    #[test]
-    fn matches_trial_by_game_time_and_gold() {
-        let kills = [78.5, 99.5, 121.5];
-        let recordings = [
-            // Covers the time range but its gold rose elsewhere.
-            rec("other", 1_000_000, 300.0, &[60.0, 150.0]),
-            rec("this", 2_000_000, 300.0, &[78.5, 99.5, 122.0]),
-            // Too short to contain the trial.
-            rec("short", 3_000_000, 100.0, &[78.5, 99.5]),
-        ];
-        let found = find_for_trial(&recordings, None, 0.3, &kills).map(|r| r.id.as_str());
-        assert_eq!(found, Some("this"));
-        // Ended before the app was launched.
-        assert_eq!(
-            find_for_trial(&recordings, Some(10_000_000), 0.3, &kills),
-            None
-        );
-        // No gold lines up.
-        assert_eq!(find_for_trial(&recordings, None, 0.3, &[200.0]), None);
-        // The gold lines up, but the recording shows level 4 where the trial
-        // began, so the trial was a different game.
-        assert_eq!(find_for_trial(&recordings, None, 90.0, &[99.5]), None);
     }
 }

@@ -215,6 +215,16 @@ impl Tracker {
         }
     }
 
+    /// Links the running trial to the recording being made, once: a trial
+    /// keeps the recording it started in.
+    pub fn stamp_recording(&mut self, id: Option<&str>) {
+        if let (Some(trial), Some(id)) = (self.current.as_mut(), id)
+            && trial.recording.is_none()
+        {
+            trial.recording = Some(id.to_string());
+        }
+    }
+
     /// The game went away (closed, loading screen). Closes the trial.
     pub fn disconnect(&mut self) -> Option<Trial> {
         self.prev = None;
@@ -404,6 +414,25 @@ mod tests {
         assert_eq!(t.current().unwrap().champion, None);
         t.stamp_champion(Some("Kayn"));
         assert_eq!(t.current().unwrap().champion.as_deref(), Some("Kayn"));
+    }
+
+    #[test]
+    fn links_each_trial_to_the_recording_it_started_in() {
+        let mut t = tracker(2);
+        t.stamp_recording(Some("rec-1"));
+        assert!(t.current().is_none());
+        t.feed(s(10.0, 500.0, 1, 0));
+        // Recording started a little after the game: linked once it runs.
+        t.stamp_recording(None);
+        assert_eq!(t.current().unwrap().recording, None);
+        t.stamp_recording(Some("rec-1"));
+        t.stamp_recording(Some("rec-2"));
+        assert_eq!(t.current().unwrap().recording.as_deref(), Some("rec-1"));
+        // A reset starts a new trial in the same recording.
+        t.feed(s(2.0, 500.0, 1, 0));
+        assert_eq!(t.current().unwrap().recording, None);
+        t.stamp_recording(Some("rec-1"));
+        assert_eq!(t.current().unwrap().recording.as_deref(), Some("rec-1"));
     }
 
     #[test]

@@ -79,7 +79,8 @@ jobs:
 
       - name: Test Rust
         working-directory: apps/jungle-clear/src-tauri
-        run: cargo test
+        # --show-output: the encoder test says whether it encoded or why it skipped.
+        run: cargo test -- --show-output
 
       - name: Build Windows installer
         run: pnpm tauri build
