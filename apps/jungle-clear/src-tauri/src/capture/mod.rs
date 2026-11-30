@@ -13,6 +13,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -391,6 +393,9 @@ pub struct Recorder {
     error: Option<String>,
     /// `RecordSettings::max_total_gb` as last given, for cleaning up on stop.
     max_total_gb: f64,
+    /// Moves on whenever a recording starts or finishes (or old ones are
+    /// deleted), so whoever keeps a list of recordings reads it again.
+    changes: Arc<AtomicU64>,
 }
 
 impl Recorder {
@@ -401,7 +406,18 @@ impl Recorder {
             next_search: i64::MIN,
             error: None,
             max_total_gb: RecordSettings::default().max_total_gb,
+            changes: Arc::default(),
         }
+    }
+
+    /// See `changes`: shared with the review, which reads it before using
+    /// its list of recordings.
+    pub fn changes(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.changes)
+    }
+
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::AcqRel);
     }
 
     pub fn status(&self, settings: &RecordSettings) -> RecordStatus {
@@ -493,6 +509,7 @@ impl Recorder {
                 }
                 self.error = None;
                 self.active = Some(active);
+                self.changed();
             }
             Err(err) => {
                 // Only the empty folder just made for it is removed.
@@ -515,6 +532,7 @@ impl Recorder {
             // Nothing is being made now, so every own recording may go.
             clean_up(root, self.max_total_gb, "");
         }
+        self.changed();
     }
 }
 

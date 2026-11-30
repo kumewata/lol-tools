@@ -500,8 +500,10 @@ pub fn run() {
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("store.json");
             let recordings = review::recordings_dir(app.handle());
-            app.manage(Mutex::new(App::new(path, recordings)));
-            app.manage(Mutex::new(review::ReviewState::default()));
+            let state = App::new(path, recordings);
+            let changes = state.recorder.changes();
+            app.manage(Mutex::new(state));
+            app.manage(Mutex::new(review::ReviewState::new(changes)));
             tauri::async_runtime::spawn(poll(app.handle().clone()));
             Ok(())
         })

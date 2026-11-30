@@ -2,8 +2,9 @@
 //! for each camp, and the marks (attack start / leave start) the user sets
 //! while watching. Marks and the matched recording are saved on the trial.
 
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -219,10 +220,14 @@ pub fn nearby_recordings(
     (before, after)
 }
 
-/// Recordings, read once and kept until the user asks to read them again.
+/// Recordings, read once and kept until the user asks to read them again or
+/// the recorder starts or finishes one (`changes` moves on).
 #[derive(Default)]
 pub struct ReviewState {
     recordings: Option<Vec<Recording>>,
+    /// `Recorder::changes`, and its value when `recordings` was read.
+    changes: Arc<AtomicU64>,
+    seen: u64,
 }
 
 /// `<Videos>/Jungle Clear`, where recordings are made and read.
@@ -234,14 +239,78 @@ pub fn recordings_dir(handle: &AppHandle) -> Option<PathBuf> {
         .map(|d| d.join(recording::ROOT_DIR_NAME))
 }
 
-impl ReviewState {
-    fn recordings(&mut self, handle: &AppHandle) -> &[Recording] {
-        self.recordings.get_or_insert_with(|| {
-            recordings_dir(handle)
-                .map(|d| recording::scan(&d))
-                .unwrap_or_default()
-        })
+/// Whether `id` can only name a folder directly under the recordings folder.
+fn is_folder_name(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Adds to `recordings` the ones `wanted` names that it lacks but `root`
+/// has: a trial is looked up by its own recording id, so a recording made
+/// after the list was read is still found.
+pub fn load_wanted<'a>(
+    recordings: &mut Vec<Recording>,
+    root: &Path,
+    wanted: impl IntoIterator<Item = &'a str>,
+) {
+    let mut added = false;
+    for id in wanted {
+        if !is_folder_name(id) || recordings.iter().any(|r| r.id == id) {
+            continue;
+        }
+        if let Some(r) = recording::load(&root.join(id)).filter(|r| r.id == id) {
+            recordings.push(r);
+            added = true;
+        }
     }
+    if added {
+        recordings.sort_by_key(|r| r.started_at_ms);
+    }
+}
+
+impl ReviewState {
+    pub fn new(changes: Arc<AtomicU64>) -> Self {
+        let seen = changes.load(Ordering::Acquire);
+        Self {
+            recordings: None,
+            changes,
+            seen,
+        }
+    }
+
+    /// The recordings under `root`, read again when the recorder started or
+    /// finished one, plus any of `wanted` (trials' recording ids) missing.
+    fn refresh<'a>(
+        &mut self,
+        root: Option<&Path>,
+        wanted: impl IntoIterator<Item = &'a str>,
+    ) -> &[Recording] {
+        let now = self.changes.load(Ordering::Acquire);
+        if now != self.seen {
+            self.seen = now;
+            self.recordings = None;
+        }
+        let recordings = self
+            .recordings
+            .get_or_insert_with(|| root.map(recording::scan).unwrap_or_default());
+        if let Some(root) = root {
+            load_wanted(recordings, root, wanted);
+        }
+        recordings
+    }
+}
+
+/// The recording ids the store's trials are linked to.
+fn linked_ids(app: &Apps) -> Result<Vec<String>, String> {
+    let app = app.lock().map_err(|e| e.to_string())?;
+    Ok(app
+        .store
+        .trials
+        .iter()
+        .filter_map(|t| t.recording.clone())
+        .collect())
 }
 
 #[derive(Serialize)]
@@ -362,11 +431,14 @@ pub fn review_recorded(
     state: Reviewing,
     rescan: bool,
 ) -> Result<Vec<u64>, String> {
+    // Taken and let go before the review lock, which is held across the app lock.
+    let wanted = linked_ids(&app)?;
     let mut state = state.lock().map_err(|e| e.to_string())?;
     if rescan {
         state.recordings = None;
     }
-    let recordings = state.recordings(&handle);
+    let root = recordings_dir(&handle);
+    let recordings = state.refresh(root.as_deref(), wanted.iter().map(String::as_str));
     let app = app.lock().map_err(|e| e.to_string())?;
     Ok(app
         .store
@@ -387,9 +459,12 @@ fn with_trial(
     trial_id: u64,
     f: impl FnOnce(&mut Trial, &[Camp], Option<&Recording>) -> Result<(), String>,
 ) -> Result<ReviewView, String> {
+    // Taken and let go before the review lock, which is held across the app lock.
+    let wanted = linked_ids(app)?;
     let mut state = state.lock().map_err(|e| e.to_string())?;
     // Read the recordings before taking the app lock so polling is not held up.
-    let recordings = state.recordings(handle);
+    let root = recordings_dir(handle);
+    let recordings = state.refresh(root.as_deref(), wanted.iter().map(String::as_str));
     let mut app = app.lock().map_err(|e| e.to_string())?;
     let index = app
         .store
@@ -723,6 +798,77 @@ mod tests {
         // A test-sized id is not a time, and nothing else bounds it.
         let lone = [t(7, None, None)];
         assert_eq!(trial_time(&lone, &lone[0], &[]), None);
+    }
+
+    fn temp_root(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("jungle-clear-review-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A finished own recording `id` started `minute` minutes past 04:00.
+    fn write_own(root: &Path, id: &str, minute: u32) {
+        let dir = root.join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("recording.json"),
+            format!(
+                r#"{{"id":"{id}","startedAt":"2026-11-30T04:{minute:02}:00.000Z","status":"ready","source":"jungle-clear"}}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("timeline.json"),
+            r#"[{"videoMs":0,"gameTime":1,"gold":500,"level":1},{"videoMs":1000,"gameTime":2,"gold":500,"level":1}]"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("video.mp4"), b"").unwrap();
+    }
+
+    fn ids(recordings: &[Recording]) -> Vec<&str> {
+        recordings.iter().map(|r| r.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_trial_finds_its_recording_by_id_after_the_list_was_read() {
+        let root = temp_root("by-id");
+        write_own(&root, "a", 10);
+        let mut list = recording::scan(&root);
+        // Recorded after the list was read (the app was already running).
+        write_own(&root, "b", 5);
+        load_wanted(&mut list, &root, ["b", "a", "missing"]);
+        // Sorted by start; nothing doubled; a missing id adds nothing.
+        assert_eq!(ids(&list), ["b", "a"]);
+        load_wanted(&mut list, &root, ["b"]);
+        assert_eq!(list.len(), 2);
+        // An id that is not a plain folder name is never followed.
+        write_own(&root.join("nested"), "c", 20);
+        load_wanted(&mut list, &root, ["nested/c", "../c", ""]);
+        assert_eq!(ids(&list), ["b", "a"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn recordings_are_read_again_when_the_recorder_starts_or_finishes_one() {
+        let root = temp_root("refresh");
+        write_own(&root, "a", 10);
+        let changes = Arc::new(AtomicU64::new(3));
+        let mut state = ReviewState::new(Arc::clone(&changes));
+        assert_eq!(ids(state.refresh(Some(&root), [])), ["a"]);
+        // A new recording no trial names yet stays unseen until the
+        // recorder says something changed.
+        write_own(&root, "b", 20);
+        assert_eq!(ids(state.refresh(Some(&root), [])), ["a"]);
+        changes.fetch_add(1, Ordering::AcqRel);
+        assert_eq!(ids(state.refresh(Some(&root), [])), ["a", "b"]);
+        // A deleted recording drops out on the next change.
+        std::fs::remove_dir_all(root.join("a")).unwrap();
+        changes.fetch_add(1, Ordering::AcqRel);
+        assert_eq!(ids(state.refresh(Some(&root), [])), ["b"]);
+        assert!(state.refresh(None, ["b"]).len() == 1);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn close(a: Option<f64>, b: f64) -> bool {
