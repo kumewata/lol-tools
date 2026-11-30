@@ -1,0 +1,157 @@
+import { type Camp, CAMP_LABELS, escapeHtml } from "./splits.ts";
+
+// The route list: renaming, reordering and deleting user-made routes.
+// Trials and references keep kills by camp index, so the backend refuses
+// to reorder or delete a route they use; this shows why before asking.
+
+export type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
+/** What uses a user-made route (the Rust `RouteUse`). */
+export type RouteUse = { route_id: string; trials: number; references: string[] };
+
+/** "試行 3 件、お手本「A」", or "" when nothing uses the route. */
+export function describeUse(use: RouteUse): string {
+  return [
+    use.trials > 0 ? `試行 ${use.trials} 件` : null,
+    use.references.length ? `お手本${use.references.map((n) => `「${n}」`).join("")}` : null,
+  ]
+    .filter(Boolean)
+    .join("、");
+}
+
+/**
+ * Why a route cannot be reordered or deleted, null where it can. A delete
+ * that would take trials with it is allowed, but `deleteTrials` counts them.
+ */
+export function routeLocks(
+  route: Route,
+  use: RouteUse | undefined,
+  state: { selected: string; running: string | null },
+): { reorder: string | null; delete: string | null; deleteTrials: number } {
+  if (route.builtin || !use) {
+    const fixed = "組み込みのルートは変えられない";
+    return { reorder: fixed, delete: fixed, deleteTrials: 0 };
+  }
+  const used = describeUse(use);
+  const running = state.running === route.id;
+  const reorder = running
+    ? "いま走っている試行のルート。別のルートを選んでから直す"
+    : used
+      ? `${used}が使っているので、順番は直せない（名前は変えられる）`
+      : null;
+  const remove =
+    state.selected === route.id || running
+      ? "いま選んでいるルート。別のルートを選んでから消す"
+      : use.references.length
+        ? `お手本${use.references.map((n) => `「${n}」`).join("")}が使っているので消せない。お手本を先に消すか、別のルートで作り直す`
+        : null;
+  return { reorder, delete: remove, deleteTrials: use.trials };
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+type Options = {
+  routes: () => Route[];
+  uses: () => RouteUse[];
+  /** The selected route and the running trial's route. */
+  state: () => { selected: string; running: string | null };
+  /** Runs a command; the snapshot it returns is rendered. */
+  call: (command: string, args: Record<string, unknown>) => Promise<boolean>;
+  /** Starts reordering `route` in the route form. */
+  reorder: (route: Route) => void;
+};
+
+const campLine = (camps: Camp[]) => camps.map((c) => CAMP_LABELS[c]).join(" → ");
+
+/** The route list's items, with the buttons each route allows. */
+export function routeListHtml(routes: Route[], uses: RouteUse[], state: { selected: string; running: string | null }): string {
+  return routes
+    .map((r) => {
+      const use = uses.find((u) => u.route_id === r.id);
+      const locks = routeLocks(r, use, state);
+      const used = use ? describeUse(use) : "";
+      const info = r.builtin ? "組み込み" : used ? `使っている: ${used}` : "未使用";
+      const buttons = r.builtin
+        ? ""
+        : ` <button type="button" class="link" data-route-edit="rename" data-route="${escapeHtml(r.id)}" title="名前はいつでも変えられる">名前を変える</button>` +
+          ` <button type="button" class="link" data-route-edit="reorder" data-route="${escapeHtml(r.id)}"${locks.reorder ? ` disabled title="${escapeHtml(locks.reorder)}"` : ` title="キャンプの順番を作り直す"`}>順番を直す</button>` +
+          ` <button type="button" class="link" data-route-edit="delete" data-route="${escapeHtml(r.id)}"${locks.delete ? ` disabled title="${escapeHtml(locks.delete)}"` : ` title="このルートを消す"`}>消す</button>`;
+      return `<li${r.id === state.selected ? ` class="selected"` : ""}><strong>${escapeHtml(r.name)}</strong> <span class="hint">${campLine(r.camps)} ・ ${escapeHtml(info)}</span>${buttons}</li>`;
+    })
+    .join("");
+}
+
+let pending: { action: "rename" | "delete"; route: Route } | null = null;
+
+function open(opts: Options, action: "rename" | "delete", id: string) {
+  const route = opts.routes().find((r) => r.id === id);
+  if (!route || route.builtin) return;
+  pending = { action, route };
+  const locks = routeLocks(route, opts.uses().find((u) => u.route_id === id), opts.state());
+  $("route-dialog-title").textContent = action === "rename" ? "ルートの名前を変える" : "このルートを消す";
+  $("route-dialog-what").textContent = `${route.name}（${campLine(route.camps)}）`;
+  $("route-dialog-name-field").hidden = action !== "rename";
+  $<HTMLInputElement>("route-dialog-name").value = route.name;
+  const withTrials = $<HTMLInputElement>("route-dialog-with-trials");
+  withTrials.checked = false;
+  $("route-dialog-trials-field").hidden = action !== "delete" || locks.deleteTrials === 0 || locks.delete !== null;
+  $("route-dialog-trials-text").textContent = `このルートの試行 ${locks.deleteTrials} 件をすべて消してからルートを消す`;
+  const ok = $<HTMLButtonElement>("route-dialog-ok");
+  if (action === "rename") {
+    $("route-dialog-note").textContent = "試行とお手本はそのまま、このルートの名前だけが変わる。";
+    ok.textContent = "変える";
+    ok.disabled = false;
+  } else {
+    $("route-dialog-note").textContent =
+      locks.delete ??
+      (locks.deleteTrials > 0
+        ? `このルートの試行が ${locks.deleteTrials} 件ある。試行を残すなら、「これまでの試行」の「ルートを変える」で別のルートへ移してから消す。試行ごと消すと元に戻せない。録画ファイルは消さない。`
+        : "このルートを使う試行とお手本はない。消すと元に戻せない。");
+    ok.textContent = "消す";
+    ok.disabled = locks.delete !== null || locks.deleteTrials > 0;
+  }
+  $<HTMLDialogElement>("route-dialog").showModal();
+  if (action === "rename") $<HTMLInputElement>("route-dialog-name").select();
+}
+
+async function confirm(opts: Options) {
+  const dialog = $<HTMLDialogElement>("route-dialog");
+  if (!pending) return dialog.close();
+  const { action, route } = pending;
+  const withTrials = $<HTMLInputElement>("route-dialog-with-trials").checked;
+  const name = $<HTMLInputElement>("route-dialog-name").value;
+  dialog.close();
+  if (action === "rename") {
+    await opts.call("rename_route", { routeId: route.id, name });
+    return;
+  }
+  const done = await opts.call("delete_route", { routeId: route.id, withTrials });
+  // The recording review lists trials of every route; src/review.ts reloads them.
+  if (done && withTrials) window.dispatchEvent(new CustomEvent("trials-changed", { detail: { deleted: true } }));
+}
+
+/** Wires the route list's buttons to the dialog and the route form. */
+export function installRouteEdit(opts: Options) {
+  $("route-list").addEventListener("click", (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-route-edit]");
+    if (!button || button.disabled) return;
+    const id = button.dataset.route ?? "";
+    const action = button.dataset.routeEdit;
+    if (action === "reorder") {
+      const route = opts.routes().find((r) => r.id === id);
+      if (route) opts.reorder(route);
+    } else if (action === "rename" || action === "delete") {
+      open(opts, action, id);
+    }
+  });
+  $("route-dialog-with-trials").addEventListener("change", (e) => {
+    $<HTMLButtonElement>("route-dialog-ok").disabled = !(e.target as HTMLInputElement).checked;
+  });
+  $("route-dialog-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    void confirm(opts);
+  });
+  $("route-dialog-cancel").addEventListener("click", () => $<HTMLDialogElement>("route-dialog").close());
+  $("route-dialog").addEventListener("close", () => {
+    pending = null;
+  });
+}

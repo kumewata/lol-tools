@@ -291,7 +291,8 @@ async function open(trialId: number, rescan = false, toStart = false) {
   }
 }
 
-async function loadTrials() {
+/** Lists the trials to review. Returns their ids, or null when they could not be read. */
+async function loadTrials(): Promise<Set<number> | null> {
   try {
     const trials = await invoke<TrialSummary[]>("review_trials");
     const select = $<HTMLSelectElement>("review-trial");
@@ -302,8 +303,10 @@ async function loadTrials() {
         .map((t) => `<option value="${t.id}">${trialSummaryLabel(t)}</option>`)
         .join("");
     select.value = trials.some((t) => String(t.id) === selected) ? selected : "";
+    return new Set(trials.map((t) => t.id));
   } catch (err) {
     showError(err);
+    return null;
   }
 }
 
@@ -376,12 +379,17 @@ window.addEventListener("DOMContentLoaded", () => {
   void loadTrials();
   window.addEventListener("review-trial", (e) => void openFromHistory((e as CustomEvent<ReviewRequest>).detail));
   void listen<{ references: unknown; reference_id: string | null }>("snapshot", (e) => onSnapshot(e.payload));
-  // A trial was deleted or moved from the trial history (src/trialedit.ts).
+  // A trial was deleted or moved from the trial history (src/trialedit.ts),
+  // or a route was deleted with its trials (src/routeedit.ts: no `trialId`).
   window.addEventListener("trials-changed", async (e) => {
-    const { trialId, deleted } = (e as CustomEvent<{ trialId: number; deleted: boolean }>).detail;
-    await loadTrials();
-    if (view?.trial_id !== trialId) return;
-    if (!deleted) return void open(trialId);
+    const { trialId, deleted } = (e as CustomEvent<{ trialId?: number; deleted: boolean }>).detail;
+    const ids = await loadTrials();
+    if (!view) return;
+    const gone = ids ? !ids.has(view.trial_id) : deleted && view.trial_id === trialId;
+    if (!gone) {
+      if (view.trial_id === trialId && !deleted) void open(trialId);
+      return;
+    }
     view = null;
     loadedVideo = null;
     const video = $<HTMLVideoElement>("review-video");

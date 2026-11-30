@@ -91,6 +91,13 @@
           <li><strong>消す</strong>：試行を表と集計から外す。元に戻せない。録画ファイルは消さず、その試行から作ったお手本も残る。</li>
         </ul>
         <p>「現在の試行」は、リセットで区切られて「これまでの試行」に移ってから直す。</p>
+        <h4>ルートを直す・消す</h4>
+        <p>画面下の「ルート」の一覧で、作ったルートを直す。組み込みのルートは直せない。</p>
+        <ul>
+          <li><strong>名前を変える</strong>：いつでも変えられる。試行とお手本はそのまま残る。</li>
+          <li><strong>順番を直す</strong>：そのルートの試行とお手本がないときだけ使える。試行はキャンプの順番で撃破を数えるので、使われているルートの順番を変えると過去の試行のキャンプ名がずれる。違う順番で回るなら、新しいルートを作る。</li>
+          <li><strong>消す</strong>：いま選んでいるルートとお手本があるルートは消せない（お手本を先に消すか、別のルートで作り直す）。試行があるルートは、試行を「ルートを変える」で別のルートへ移してから消すか、「このルートの試行をすべて消してからルートを消す」に印を付けて試行ごと消す。試行ごと消すと元に戻せない。録画ファイルは消さない。</li>
+        </ul>
         <h4>記録しない練習</h4>
         <p>
           コンボ、ガンクの動き、別のルートの試しなど、フルクリア以外の練習では上部の「記録」の印を外す。外しているあいだは試行を作らず、保存せず、録画もしない（「録画」は押せなくなる）。練習ツールにいると、上部が赤く「接続中・記録オフ」になり、「現在の試行」の場所にも「記録オフ」と出る。この設定は次の起動にも引き継ぐので、フルクリアの練習に戻るときは印を付け直す。
@@ -210,6 +217,22 @@
         <button id="trial-dialog-cancel" type="button">キャンセル</button>
         <button id="trial-dialog-ok" type="button"></button>
       </div>
+    </dialog>
+
+    <dialog id="route-dialog" class="trial-dialog" aria-labelledby="route-dialog-title">
+      <form id="route-dialog-form">
+        <h2 id="route-dialog-title"></h2>
+        <p id="route-dialog-what"></p>
+        <label id="route-dialog-name-field">新しい名前 <input id="route-dialog-name" /></label>
+        <label id="route-dialog-trials-field" class="danger"
+          ><input id="route-dialog-with-trials" type="checkbox" /> <span id="route-dialog-trials-text"></span
+        ></label>
+        <p id="route-dialog-note" class="hint"></p>
+        <div class="actions">
+          <button id="route-dialog-cancel" type="button">キャンセル</button>
+          <button id="route-dialog-ok" type="submit"></button>
+        </div>
+      </form>
     </dialog>
 
     <p id="error" class="error" hidden></p>
@@ -362,13 +385,22 @@
       </section>
 
       <section>
-        <h2>ルートを作る</h2>
+        <h2>ルート</h2>
+        <p class="hint">
+          作ったルートは、名前をいつでも変えられる。キャンプの順番を直したり消したりできるのは、そのルートの試行とお手本がないときだけ（試行はキャンプの順番で撃破を数えるため）。組み込みのルートは変えられない。
+        </p>
+        <ul id="route-list" class="route-list"></ul>
+        <h3 id="route-form-title">ルートを作る</h3>
         <form id="route-form">
+          <p id="route-editing" class="editing" hidden>
+            <span id="route-editing-text"></span>
+            <button id="route-cancel" type="button">キャンセル</button>
+          </p>
           <div id="camp-buttons" class="camps"></div>
           <p>順番: <span id="route-draft">（キャンプを順に押す）</span></p>
-          <label>名前 <input id="route-name" placeholder="例: 青始動 クルーグ抜き" /></label>
+          <label id="route-name-field">名前 <input id="route-name" placeholder="例: 青始動 クルーグ抜き" /></label>
           <button id="route-clear" type="button">やり直す</button>
-          <button type="submit">保存して選ぶ</button>
+          <button id="route-submit" type="submit">保存して選ぶ</button>
         </form>
       </section>
     </main>

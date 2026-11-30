@@ -744,6 +744,30 @@ dialog.trial-dialog .renames {
   padding-left: 1.4em;
 }
 
+dialog.trial-dialog label {
+  display: block;
+  margin: 8px 0;
+}
+
+/* "このルートの試行をすべて消してからルートを消す": it cannot be undone. */
+dialog.trial-dialog label.danger {
+  color: var(--slower);
+  font-weight: 600;
+}
+
+/* The routes, with what each allows. */
+.route-list {
+  margin: 0.5rem 0 1rem;
+  padding-left: 1.2em;
+  line-height: 1.9;
+}
+
+.route-list li.selected > strong::after {
+  content: "（選択中）";
+  font-weight: normal;
+  color: var(--muted);
+}
+
 /* The reference form's video for entering times by key. */
 .capture {
   flex-basis: 100%;
