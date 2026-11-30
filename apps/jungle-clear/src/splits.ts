@@ -84,6 +84,28 @@ export function clock(seconds: number | null): string {
   return `${m}:${s}`;
 }
 
+/** One finished trial in the review picker. Mirrors `TrialSummary` in src-tauri/src/review.rs. */
+export type TrialSummary = {
+  id: number;
+  route_name: string;
+  status: Status;
+  kills: number;
+  camps: number;
+  last_kill: number | null;
+  started_at_ms: number | null;
+};
+
+/** The picker's line for a trial, with the last kill written as in the trial history. */
+export function trialSummaryLabel(t: TrialSummary): string {
+  return [
+    dateTime(t.started_at_ms),
+    t.route_name,
+    STATUS_LABELS[t.status],
+    `${t.kills}/${t.camps}`,
+    `最終撃破 ${clock(t.last_kill)}`,
+  ].join(" ・ ");
+}
+
 export function duration(seconds: number | null): string {
   return seconds === null ? "" : `${seconds.toFixed(1)}秒`;
 }

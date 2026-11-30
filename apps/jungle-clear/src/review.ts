@@ -5,9 +5,8 @@ import {
   type Breakdown,
   type Loss,
   type SplitRow,
-  type Status,
+  type TrialSummary,
   CAMP_LABELS,
-  STATUS_LABELS,
   type Camp,
   type OwnMoment,
   clock as fullClock,
@@ -16,21 +15,13 @@ import {
   escapeHtml,
   ownSeek,
   splitTable,
+  trialSummaryLabel,
 } from "./splits";
 import { layoutVideos, refVideoOption } from "./refplayer";
 import { type ReviewRequest, refreshRecorded } from "./ownvideo";
 
 // Reviewing a trial on the LoL Guide recording. Mirrors src-tauri/src/review.rs.
 type MarkKind = "attack_start" | "leave_start";
-type TrialSummary = {
-  id: number;
-  route_name: string;
-  status: Status;
-  kills: number;
-  camps: number;
-  last_kill: number | null;
-  started_at_ms: number | null;
-};
 // The trial history's split row plus what the recording adds.
 type ReviewRow = SplitRow & {
   seek: number | null;
@@ -305,16 +296,7 @@ async function loadTrials() {
     select.innerHTML =
       `<option value="">試行を選ぶ</option>` +
       trials
-        .map((t) => {
-          const label = [
-            dateTime(t.started_at_ms),
-            t.route_name,
-            STATUS_LABELS[t.status],
-            `${t.kills}/${t.camps}`,
-            `最終撃破 ${clock(t.last_kill)}`,
-          ].join(" ・ ");
-          return `<option value="${t.id}">${label}</option>`;
-        })
+        .map((t) => `<option value="${t.id}">${trialSummaryLabel(t)}</option>`)
         .join("");
     select.value = trials.some((t) => String(t.id) === selected) ? selected : "";
   } catch (err) {

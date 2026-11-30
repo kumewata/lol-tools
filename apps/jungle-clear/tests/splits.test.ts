@@ -2,7 +2,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type OwnMoment, type SplitRow, OWN_LEAD, breakdownLine, delta, ownSeek, splitTable } from "../src/splits.ts";
+import {
+  type OwnMoment,
+  type SplitRow,
+  type TrialSummary,
+  OWN_LEAD,
+  breakdownLine,
+  delta,
+  ownSeek,
+  splitTable,
+  trialSummaryLabel,
+} from "../src/splits.ts";
 
 const empty: SplitRow = {
   camp: "blue",
@@ -164,4 +174,18 @@ test("own times seek to the review row's video second for that moment", () => {
   assert.equal(ownSeek(row, "start"), 5);
   assert.equal(ownSeek(row, "leave"), null);
   assert.deepEqual(OWN_LEAD, { kill: 5, start: 1, leave: 2 });
+});
+
+test("the review picker writes a trial with no kept kill like the trial history", () => {
+  const aborted: TrialSummary = {
+    id: 1,
+    route_name: "赤始動 6 キャンプ（青終わり）",
+    status: "aborted",
+    kills: 0,
+    camps: 6,
+    last_kill: null,
+    started_at_ms: null,
+  };
+  assert.equal(trialSummaryLabel(aborted), "日時不明 ・ 赤始動 6 キャンプ（青終わり） ・ 中断 ・ 0/6 ・ 最終撃破 --:--.-");
+  assert.match(trialSummaryLabel({ ...aborted, kills: 2, last_kill: 85 }), / ・ 2\/6 ・ 最終撃破 1:25\.0$/);
 });
