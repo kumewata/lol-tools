@@ -59,6 +59,8 @@ struct TrialView {
     loss: Option<Loss>,
     /// The overall delta split into travel and fight.
     breakdown: Option<Breakdown>,
+    /// Ids of the other routes the trial can be moved to (`Store::routes_for`).
+    movable_to: Vec<String>,
 }
 
 /// Everything the window shows. Every command returns it and the poll loop emits it.
@@ -203,7 +205,33 @@ impl App {
             loss: biggest_loss(&rows),
             breakdown: breakdown(&rows),
             rows,
+            movable_to: self.store.routes_for(trial),
         }
+    }
+
+    /// The running trial belongs to the tracker, which saves it again on
+    /// every poll: deleting or moving it would not stick.
+    fn not_running(&self, trial_id: u64) -> Result<(), String> {
+        if self.tracker.current().is_some_and(|t| t.id == trial_id) {
+            return Err(
+                "現在の試行は、リセットで区切られてから消したり付け替えたりできます".into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn delete_trial(&mut self, trial_id: u64) -> Result<(), String> {
+        self.not_running(trial_id)?;
+        self.store.delete_trial(trial_id)?;
+        self.save();
+        Ok(())
+    }
+
+    fn reroute_trial(&mut self, trial_id: u64, route_id: &str) -> Result<(), String> {
+        self.not_running(trial_id)?;
+        self.store.reroute_trial(trial_id, route_id)?;
+        self.save();
+        Ok(())
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -480,6 +508,20 @@ fn open_reference_video(
         .map_err(|e| format!("ブラウザで開けませんでした: {e}"))
 }
 
+/// Deletes a finished trial from the history and the stats. Its recording
+/// and any reference made from it stay.
+#[tauri::command]
+fn delete_trial(app: Shared, trial_id: u64) -> Result<Snapshot, String> {
+    with_app(&app, |a| a.delete_trial(trial_id))
+}
+
+/// Files a finished trial under another route, keeping the order of its
+/// kills: its camps are renamed in the new route's order.
+#[tauri::command]
+fn reroute_trial(app: Shared, trial_id: u64, route_id: String) -> Result<Snapshot, String> {
+    with_app(&app, |a| a.reroute_trial(trial_id, &route_id))
+}
+
 #[tauri::command]
 fn manual_split(app: Shared) -> Result<Snapshot, String> {
     with_app(&app, |a| {
@@ -547,6 +589,8 @@ pub fn run() {
             update_reference,
             delete_reference,
             open_reference_video,
+            delete_trial,
+            reroute_trial,
             manual_split,
             undo_split,
             review::review_trials,
@@ -666,5 +710,45 @@ mod tests {
         let snapshot = app.snapshot();
         assert!(!snapshot.connected);
         assert_eq!(snapshot.other_mode, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model::TrialStatus;
+    use tracker::Sample;
+
+    #[test]
+    fn the_running_trial_can_be_neither_deleted_nor_moved() {
+        let dir = std::env::temp_dir().join(format!("jungle-clear-app-{}", std::process::id()));
+        let mut app = App::new(dir.join("store.json"));
+        app.tracker.feed(Sample {
+            game_time: 0.0,
+            gold: 500.0,
+            level: 1,
+            creep_score: 0,
+            health: None,
+        });
+        let running = app.tracker.current().unwrap().clone();
+        let finished = Trial {
+            id: running.id + 1,
+            kills: vec![80.0],
+            hits: vec![None],
+            status: TrialStatus::Aborted,
+            ..running.clone()
+        };
+        app.store.trials = vec![running.clone(), finished.clone()];
+        assert!(app.delete_trial(running.id).is_err());
+        assert!(app.reroute_trial(running.id, "blue-6").is_err());
+        assert_eq!(app.store.trials, [running.clone(), finished.clone()]);
+
+        app.reroute_trial(finished.id, "blue-6").unwrap();
+        assert_eq!(app.store.trials[1].route_id, "blue-6");
+        app.delete_trial(finished.id).unwrap();
+        assert_eq!(app.store.trials, [running]);
+        // Both changes were saved.
+        assert_eq!(Store::load(&app.path).trials.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

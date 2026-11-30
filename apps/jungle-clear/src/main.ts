@@ -19,6 +19,7 @@ import {
 import { refVideoOption, setReference } from "./refplayer";
 import { anchorLabel, parseClock, videoClock } from "./refvideo";
 import { installCapture, resetCapture } from "./captureui";
+import { installTrialEdit } from "./trialedit";
 import { type ReviewRequest, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
 import {
   type Stats,
@@ -59,6 +60,7 @@ type TrialView = {
   ignored_kills: number;
   loss: Loss | null;
   breakdown: Breakdown | null;
+  movable_to: string[];
 };
 type Snapshot = {
   connected: boolean;
@@ -244,7 +246,7 @@ function render(s: Snapshot) {
               t.status === "in_progress"
                 ? ""
                 : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
-            }</summary>
+            } <button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button> <button type="button" class="link" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></summary>
             ${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
           </details>`,
         )
@@ -445,6 +447,17 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("current").addEventListener("click", (e) => {
     const at = ownVideoRequest(e.target);
     if (at) review(at);
+  });
+  installTrialEdit({
+    trial: (id) => latest?.history.find((t) => t.id === id),
+    routes: () => latest?.routes ?? [],
+    describe: (id) => {
+      const t = latest?.history.find((h) => h.id === id);
+      return t
+        ? [dateTime(t.started_at_ms), t.champion ?? "チャンピオン不明", STATUS_LABELS[t.status], `${keptKills(t)}キャンプ`, `最終撃破 ${clock(lastKill(t))}`].join(" ・ ")
+        : "";
+    },
+    call,
   });
   // Learning which trials have a recording links their own times.
   window.addEventListener("recorded-trials", () => {
