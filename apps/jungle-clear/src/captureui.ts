@@ -122,6 +122,7 @@ function open() {
   if (!id) return note("YouTube の動画の URL を入れる（例: https://www.youtube.com/watch?v=…）");
   const anchor = parseVideoClock($<HTMLInputElement>("reference-video-anchor").value);
   const from = anchor === null ? 0 : Math.max(0, anchor - 5);
+  const wasOpen = isOpen();
   $("capture").hidden = false;
   $<HTMLIFrameElement>("capture-frame").src = embedUrl(id, from, false);
   playback = { time: from, at: performance.now(), rate: 1, playing: false };
@@ -129,13 +130,16 @@ function open() {
   note("");
   $("capture").focus({ preventScroll: true });
   $("capture").scrollIntoView({ behavior: "smooth", block: "nearest" });
-  requestAnimationFrame(tick);
+  if (!wasOpen) requestAnimationFrame(tick);
 }
 
 function close() {
   $("capture").hidden = true;
   $<HTMLIFrameElement>("capture-frame").removeAttribute("src");
 }
+
+/** The key strip last written, so an unchanged frame leaves the DOM alone. */
+let shownKeys = "";
 
 /** Shows the playback position, in game time once anchored, and where each key writes. */
 function tick() {
@@ -159,13 +163,13 @@ function tick() {
     "<kbd>←</kbd><kbd>→</kbd> 2 秒",
     "<kbd>&lt;</kbd><kbd>&gt;</kbd> 速度",
   ].join(" ・ ");
-  if ($("capture-keys").innerHTML !== keys) $("capture-keys").innerHTML = keys;
+  if (shownKeys !== keys) $("capture-keys").innerHTML = shownKeys = keys;
   requestAnimationFrame(tick);
 }
 
 function onKey(e: KeyboardEvent) {
   if (!isOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
-  if ((e.target as HTMLElement).closest("input, select, textarea")) return;
+  if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
   const camps = route();
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (PRESSES[key] && camps[0]) edit(press(readDraft(), PRESSES[key], now(), camps[0]));
