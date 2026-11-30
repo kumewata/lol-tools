@@ -9,7 +9,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::compare::{Breakdown, Loss, SplitRow, biggest_loss, breakdown, trial_rows};
-use crate::model::{Camp, MarkKind, Reference, Trial, TrialStatus};
+use crate::model::{Camp, MarkKind, Reference, Route, Trial, TrialStatus};
 use crate::recording::{self, Recording};
 
 /// Seconds of video before a kill that a row click seeks to.
@@ -329,21 +329,27 @@ pub fn review_trials(app: Apps) -> Result<Vec<TrialSummary>, String> {
         .rev()
         .filter(|t| !t.kills.is_empty() && t.status != TrialStatus::InProgress)
         .take(LIST_LEN)
-        .map(|t| {
-            let route = store.route(&t.route_id);
-            TrialSummary {
-                id: t.id,
-                route_name: route
-                    .as_ref()
-                    .map_or_else(|| t.route_id.clone(), |r| r.name.clone()),
-                status: t.status,
-                kills: t.kills.len(),
-                camps: route.map_or(t.kills.len(), |r| r.camps.len()),
-                last_kill: t.kills.last().map(|k| k - t.started_at),
-                started_at_ms: t.started_at_ms,
-            }
-        })
+        .map(|t| trial_summary(t, store.route(&t.route_id)))
         .collect())
+}
+
+/// One line of the review picker. As in the trial history, a kill before its
+/// camp spawned and every kill after it are left out.
+fn trial_summary(t: &Trial, route: Option<Route>) -> TrialSummary {
+    let kept = route
+        .as_ref()
+        .map_or(t.kills.len(), |r| t.spawned_kills(&r.camps));
+    TrialSummary {
+        id: t.id,
+        route_name: route
+            .as_ref()
+            .map_or_else(|| t.route_id.clone(), |r| r.name.clone()),
+        status: t.status,
+        kills: kept,
+        camps: route.map_or(t.kills.len(), |r| r.camps.len()),
+        last_kill: t.kills[..kept].last().map(|k| k - t.started_at),
+        started_at_ms: t.started_at_ms,
+    }
 }
 
 /// The recording of a trial: the linked one, or one found for it. A linked
@@ -541,6 +547,32 @@ mod tests {
     use super::*;
     use crate::model::{Mark, StartSource};
     use crate::recording::SyncPoint;
+
+    #[test]
+    fn picker_counts_only_kills_after_their_camp_spawned() {
+        let red = crate::model::builtin_routes()
+            .into_iter()
+            .find(|r| r.id == "red-6");
+        // An aborted red-start trial whose only kill came 40 s in, before
+        // any camp is up.
+        let early = Trial {
+            route_id: "red-6".into(),
+            kills: vec![140.0],
+            hits: vec![None],
+            status: TrialStatus::Aborted,
+            ..trial(Vec::new())
+        };
+        let s = trial_summary(&early, red.clone());
+        assert_eq!((s.kills, s.camps, s.last_kill), (0, 6, None));
+        // Red at 1:20, then a kill 1:25 in: both after the spawn.
+        let fine = Trial {
+            kills: vec![180.0, 185.0],
+            hits: vec![None, None],
+            ..early
+        };
+        let s = trial_summary(&fine, red);
+        assert_eq!((s.kills, s.last_kill), (2, Some(85.0)));
+    }
 
     fn trial(marks: Vec<Mark>) -> Trial {
         Trial {

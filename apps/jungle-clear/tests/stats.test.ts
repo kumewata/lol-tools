@@ -94,6 +94,7 @@ test("last N says whether it counts aborted trials", () => {
   assert.equal(periodNote(filter), "");
   assert.match(periodNote({ ...filter, period: { last: 10 } }), /直近 10 回は、完走した試行の新しい方から/);
   assert.match(periodNote({ ...filter, period: { last: 10 }, include_aborted: true }), /完走と中断を合わせた試行/);
+  assert.match(periodNote({ ...filter, period: { last: 10 }, include_aborted: true }), /湧く前の撃破しかない試行（有効な撃破が 0 の試行）は数に入らない/);
   assert.match(statsBody(stats(), { ...filter, period: { last: 10 } }), /直近 10 回は/);
 });
 

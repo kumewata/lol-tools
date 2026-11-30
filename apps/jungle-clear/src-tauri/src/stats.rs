@@ -535,6 +535,44 @@ mod tests {
     }
 
     #[test]
+    fn early_kills_on_a_red_start_route_are_left_out_of_last_n() {
+        let route = crate::model::builtin_routes()
+            .into_iter()
+            .find(|r| r.id == "red-6")
+            .unwrap();
+        let red_trial = |id: u64, kills: &[f64], status| Trial {
+            route_id: route.id.clone(),
+            status,
+            ..trial(id, kills, None)
+        };
+        let trials = [
+            red_trial(
+                1,
+                &[60.0, 80.0, 100.0, 120.0, 140.0, 160.0],
+                TrialStatus::Completed,
+            ),
+            red_trial(2, &[62.0], TrialStatus::Aborted),
+            // Like trials[17]: aborted with a kill before any camp is up.
+            red_trial(3, &[40.0], TrialStatus::Aborted),
+        ];
+        let s = route_stats(
+            &route.id,
+            &route.camps,
+            &trials,
+            None,
+            &StatsFilter {
+                period: Period::Last(2),
+                include_aborted: true,
+                ..StatsFilter::default()
+            },
+            0,
+        );
+        // Trial 3 has no real kill, so the latest two are trials 1 and 2.
+        assert_eq!((s.trials, s.aborted, s.early_kills), (2, 1, 1));
+        assert_eq!(s.rows[0].kill.map(|k| (k.count, k.best)), Some((2, 60.0)));
+    }
+
+    #[test]
     fn last_n_counts_the_trials_kept_by_the_aborted_switch() {
         let trials = [
             trial(1, &[78.0, 99.0, 121.0], None),

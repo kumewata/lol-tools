@@ -106,6 +106,11 @@ function trialLabel(t: TrialView): string {
     .join(" ・ ");
 }
 
+/** Camps the trial really killed: kills before their camp spawned are left out. */
+function keptKills(t: TrialView): number {
+  return t.kills.length - t.ignored_kills;
+}
+
 /** Says why a trial's table stops early: a kill recorded before its camp spawned. */
 function earlyKillNote(t: TrialView): string {
   if (t.ignored_kills === 0) return "";
@@ -181,7 +186,7 @@ function render(s: Snapshot) {
 
   const current = s.current;
   $("trial-title").innerHTML = current
-    ? `現在の試行（${STATUS_LABELS[current.status]}、${current.kills.length}/${s.route.camps.length}） ${deltaSummary(current.rows)}`
+    ? `現在の試行（${STATUS_LABELS[current.status]}、${keptKills(current)}/${s.route.camps.length}） ${deltaSummary(current.rows)}`
     : "現在の試行";
   $("current").innerHTML = splitTable(
     current?.rows ??
@@ -215,7 +220,7 @@ function render(s: Snapshot) {
     ? s.history
         .map(
           (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
-            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${t.kills.length}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
+            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${keptKills(t)}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
               t.status === "in_progress"
                 ? ""
                 : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
