@@ -401,7 +401,8 @@ window.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     const target = e.target as HTMLElement;
     if (!view?.recording || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (target.closest("input, select, textarea")) return;
+    // Typing in a field, or reading the guide over the review, is not marking.
+    if (target.closest("input, select, textarea, dialog")) return;
     const video = $<HTMLVideoElement>("review-video");
     const key = e.key.toLowerCase();
     // Shift+A marks the next camp's attack start (started before this one died).
