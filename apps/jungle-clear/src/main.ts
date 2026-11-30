@@ -20,6 +20,7 @@ import { refVideoOption, setReference } from "./refplayer";
 import { anchorLabel, parseClock, videoClock } from "./refvideo";
 import { installCapture, resetCapture } from "./captureui";
 import { installTrialEdit } from "./trialedit";
+import { saveThenReset } from "./form";
 import { type Route, type RouteUse, installRouteEdit, routeListHtml, routeLocks } from "./routeedit";
 import { type ReviewRequest, lacksRecording, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
 import {
@@ -445,9 +446,14 @@ window.addEventListener("DOMContentLoaded", async () => {
       if (await call("reorder_route", { routeId: reorderingId, camps: routeDraft })) setReordering(null);
       return;
     }
-    await call("save_route", { name: $<HTMLInputElement>("route-name").value, camps: routeDraft });
-    routeDraft = [];
-    renderDraft();
+    await saveThenReset(
+      () => call("save_route", { name: $<HTMLInputElement>("route-name").value, camps: routeDraft }),
+      () => {
+        $<HTMLInputElement>("route-name").value = "";
+        routeDraft = [];
+        renderDraft();
+      },
+    );
   });
   $("route-cancel").addEventListener("click", () => setReordering(null));
   installRouteEdit({
@@ -472,7 +478,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       videoAnchor: $<HTMLInputElement>("reference-video-anchor").value,
     };
     if (editingId === null) {
-      await call("save_reference", { form });
+      await saveThenReset(() => call("save_reference", { form }), () => setEditing(null));
     } else if (await call("update_reference", { id: editingId, form })) {
       setEditing(null);
     }
@@ -490,10 +496,11 @@ window.addEventListener("DOMContentLoaded", async () => {
     e.preventDefault();
     const id = $<HTMLSelectElement>("reference-trial").value;
     if (!id) return;
-    await call("reference_from_trial", {
-      trialId: Number(id),
-      name: $<HTMLInputElement>("reference-trial-name").value,
-    });
+    const name = $<HTMLInputElement>("reference-trial-name");
+    await saveThenReset(
+      () => call("reference_from_trial", { trialId: Number(id), name: name.value }),
+      () => (name.value = ""),
+    );
   });
 
   $("route").addEventListener("change", (e) =>
