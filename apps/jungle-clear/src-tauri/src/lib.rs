@@ -35,6 +35,11 @@ struct App {
     tracker: Tracker,
     connected: bool,
     game_time: Option<f64>,
+    /// The mode of a connected game that is not the practice tool, which
+    /// the app does not record.
+    other_mode: Option<String>,
+    /// Consecutive failed polls.
+    failures: u32,
     /// Minutes the window's clock is ahead of UTC, for where "today" begins.
     utc_offset_min: i32,
 }
@@ -57,6 +62,9 @@ struct TrialView {
 #[derive(Serialize, PartialEq)]
 struct Snapshot {
     connected: bool,
+    /// Set while the connected game is not the practice tool: nothing is
+    /// recorded. "" when the game gave no mode.
+    other_mode: Option<String>,
     game_time: Option<f64>,
     /// In-game clock: seconds since the running trial began (a reset restarts it).
     trial_time: Option<f64>,
@@ -93,7 +101,44 @@ impl App {
             tracker,
             connected: false,
             game_time: None,
+            other_mode: None,
+            failures: 0,
             utc_offset_min: 0,
+        }
+    }
+
+    /// Takes one poll's result. Only a practice tool game reaches the
+    /// tracker; any other mode closes the running trial and records nothing.
+    fn observe(&mut self, result: Result<live::Reading, String>, now_ms: u64) {
+        match result {
+            Ok(live::Reading::Practice { sample, champion }) => {
+                self.failures = 0;
+                self.connected = true;
+                self.other_mode = None;
+                self.game_time = Some(sample.game_time);
+                let closed = self.tracker.feed(sample);
+                self.tracker.stamp_start(now_ms);
+                self.tracker.stamp_champion(champion.as_deref());
+                self.record(closed);
+            }
+            Ok(live::Reading::OtherMode(mode)) => {
+                self.failures = 0;
+                self.connected = true;
+                self.other_mode = Some(mode);
+                self.game_time = None;
+                let closed = self.tracker.disconnect();
+                self.record(closed);
+            }
+            Err(_) => {
+                self.failures += 1;
+                if self.failures == DISCONNECT_AFTER {
+                    self.connected = false;
+                    self.other_mode = None;
+                    self.game_time = None;
+                    let closed = self.tracker.disconnect();
+                    self.record(closed);
+                }
+            }
         }
     }
 
@@ -162,6 +207,7 @@ impl App {
         );
         Snapshot {
             connected: self.connected,
+            other_mode: self.other_mode.clone(),
             game_time: self.game_time,
             trial_time: self.game_time.zip(current).map(|(g, t)| g - t.started_at),
             routes: self.store.all_routes(),
@@ -417,33 +463,13 @@ fn undo_split(app: Shared) -> Result<Snapshot, String> {
 
 async fn poll(handle: AppHandle) {
     let client = live::client();
-    let mut failures = 0u32;
     let mut last_emitted = None;
     loop {
         let result = live::fetch(&client).await;
         let snapshot = {
             let state = handle.state::<Mutex<App>>();
             let Ok(mut app) = state.lock() else { return };
-            match result {
-                Ok((sample, champion)) => {
-                    failures = 0;
-                    app.connected = true;
-                    app.game_time = Some(sample.game_time);
-                    let closed = app.tracker.feed(sample);
-                    app.tracker.stamp_start(now_ms());
-                    app.tracker.stamp_champion(champion.as_deref());
-                    app.record(closed);
-                }
-                Err(_) => {
-                    failures += 1;
-                    if failures == DISCONNECT_AFTER {
-                        app.connected = false;
-                        app.game_time = None;
-                        let closed = app.tracker.disconnect();
-                        app.record(closed);
-                    }
-                }
-            }
+            app.observe(result, now_ms());
             app.snapshot()
         };
         if last_emitted.as_ref() != Some(&snapshot) {
@@ -486,4 +512,101 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use live::Reading;
+    use tracker::Sample;
+
+    fn app(name: &str) -> App {
+        let dir = std::env::temp_dir().join(format!("jungle-clear-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        App::new(dir.join("store.json"))
+    }
+
+    /// A trial start, then one camp's gold well after every camp spawned,
+    /// and quiet long enough for it to count as a kill.
+    fn one_kill() -> Vec<Sample> {
+        let passive = tracker::DetectConfig::default().passive_gold_per_sec;
+        let at = |game_time: f64, extra: f64| Sample {
+            game_time,
+            gold: 500.0 + passive * game_time + extra,
+            level: 1,
+            creep_score: 0,
+            health: None,
+        };
+        vec![
+            at(0.0, 0.0),
+            at(69.0, 0.0),
+            at(70.0, 100.0),
+            at(73.0, 100.0),
+        ]
+    }
+
+    fn practice(sample: Sample) -> Result<Reading, String> {
+        Ok(Reading::Practice {
+            sample,
+            champion: Some("Talon".to_string()),
+        })
+    }
+
+    #[test]
+    fn practice_tool_records_a_kill() {
+        let mut app = app("practice");
+        for s in one_kill() {
+            app.observe(practice(s), 1);
+        }
+        assert_eq!(app.store.trials.len(), 1);
+        assert_eq!(app.store.trials[0].kills.len(), 1);
+        let snapshot = app.snapshot();
+        assert!(snapshot.connected);
+        assert_eq!(snapshot.other_mode, None);
+    }
+
+    #[test]
+    fn other_modes_record_nothing() {
+        let mut app = app("other-mode");
+        for _ in one_kill() {
+            app.observe(Ok(Reading::OtherMode("CLASSIC".to_string())), 1);
+        }
+        assert!(app.store.trials.is_empty());
+        assert!(app.tracker.current().is_none());
+        let snapshot = app.snapshot();
+        assert!(snapshot.connected);
+        assert_eq!(snapshot.other_mode.as_deref(), Some("CLASSIC"));
+        assert_eq!(snapshot.game_time, None);
+        assert!(snapshot.current.is_none());
+    }
+
+    #[test]
+    fn leaving_the_practice_tool_closes_the_trial() {
+        let mut app = app("leave-practice");
+        for s in one_kill() {
+            app.observe(practice(s), 1);
+        }
+        app.observe(Ok(Reading::OtherMode("CLASSIC".to_string())), 1);
+        assert!(app.tracker.current().is_none());
+        assert_eq!(app.store.trials.len(), 1);
+        // A manual split has no trial to go to.
+        app.tracker.manual_split();
+        assert!(app.tracker.current().is_none());
+        // Back in the practice tool, recording resumes.
+        app.observe(practice(one_kill()[0]), 1);
+        assert_eq!(app.snapshot().other_mode, None);
+        assert!(app.tracker.current().is_some());
+    }
+
+    #[test]
+    fn disconnect_clears_the_mode() {
+        let mut app = app("disconnect-mode");
+        app.observe(Ok(Reading::OtherMode("ARAM".to_string())), 1);
+        for _ in 0..DISCONNECT_AFTER {
+            app.observe(Err("gone".to_string()), 1);
+        }
+        let snapshot = app.snapshot();
+        assert!(!snapshot.connected);
+        assert_eq!(snapshot.other_mode, None);
+    }
 }

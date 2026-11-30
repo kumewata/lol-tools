@@ -31,6 +31,7 @@
         <a href="#guide-review">3. 録画で見直す</a>
         <a href="#guide-table">4. 表の読み方</a>
         <a href="#guide-stats">5. 集計と練習の回し方</a>
+        <a href="#guide-about">このアプリについて</a>
       </nav>
 
       <section id="guide-prep">
@@ -38,6 +39,9 @@
         <h4>ゲームを練習ツールで起動する</h4>
         <p>
           アプリは、ゲームが公開する Live Client Data API を 0.25 秒ごとに読んで撃破を検知する。練習ツールでゲームに入ると、上部の「ゲーム待ち」が「接続中」に変わる。
+        </p>
+        <p>
+          記録するのは練習ツールのときだけである。ランク戦、通常戦、ARAM などほかのモードでは何も記録せず、上部に「練習ツール以外」と出る。練習ツールの途中でほかのモードを検知したら、その時点で試行を区切る。
         </p>
         <h4>ルートとお手本を選ぶ</h4>
         <ul>
@@ -158,9 +162,25 @@
           <li>しばらく回したら、期間を「直近 10 回」にして、そのキャンプの平均とばらつきが変わったかを見る。</li>
         </ol>
       </section>
+
+      <section id="guide-about">
+        <h3>このアプリについて</h3>
+        <p>
+          Jungle Clear isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+        </p>
+        <p>
+          （訳）Jungle Clear は Riot Games が承認したものではなく、Riot Games や Riot Games の作品の制作・運営に公式に関わる人の見解や意見を表すものではない。Riot Games と関連するすべての作品は、Riot Games, Inc. の商標または登録商標である。
+        </p>
+        <ul>
+          <li>ゲームには書き込まず、入力も自動化しない。読むのは、ゲームが自分の PC に公開する Live Client Data API の自分の数値だけである。</li>
+          <li>記録は練習ツールのときだけ行う。記録したデータはこの PC の中にだけ保存し、外へは送らない。お手本の動画は YouTube の埋め込みで再生する。</li>
+          <li>ライセンスは MIT。ソースコードは GitHub の kumewata/lol-tools にある。</li>
+        </ul>
+      </section>
     </dialog>
 
     <p id="error" class="error" hidden></p>
+    <p id="mode-notice" class="mode-notice" hidden></p>
 
     <main>
       <section>
@@ -319,5 +339,9 @@
         </form>
       </section>
     </main>
+
+    <footer class="legal">
+      Jungle Clear isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+    </footer>
   </body>
 </html>
