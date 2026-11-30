@@ -759,7 +759,80 @@ mod tests {
     /// path or Media Foundation skips it and says why in the test output.
     #[test]
     fn encodes_1440p_frames_into_a_1080p_fragmented_mp4() {
-        let dir = std::env::temp_dir().join(format!("jungle-clear-encode-{}", std::process::id()));
+        check_mp4("convert", encode);
+    }
+
+    /// NV12 frames made on the CPU straight into the encoder, for runners
+    /// whose GPU has no video processor: the Media Foundation half alone.
+    fn encode_nv12(video: &Path) -> Result<(), String> {
+        let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.map_err(error("MFStartup"))?;
+        let (device, _) = create_device(D3D_DRIVER_TYPE_HARDWARE)
+            .or_else(|_| create_device(D3D_DRIVER_TYPE_WARP))?;
+        let config = EncodeConfig {
+            height: 1080,
+            fps: 30,
+            bitrate: 8_000_000,
+        };
+        let (width, height) = output_size(2560, 1440, config.height);
+        let encoder = Encoder::new(
+            &HSTRING::from(video.as_os_str()),
+            &device,
+            (width, height),
+            config,
+        )
+        .map_err(error("encoder"))?;
+        let interval = TICKS_PER_SEC / i64::from(config.fps);
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: width,
+            Height: height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_NV12,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        for i in 0..90u32 {
+            // Luma ramps over time and across the picture; chroma is neutral.
+            let mut pixels = vec![128u8; (width * height * 3 / 2) as usize];
+            for (p, y) in pixels[..(width * height) as usize].iter_mut().zip(0u32..) {
+                *p = (16 + (y % width + i * 7) % 220) as u8;
+            }
+            let data = D3D11_SUBRESOURCE_DATA {
+                pSysMem: pixels.as_ptr().cast(),
+                SysMemPitch: width,
+                SysMemSlicePitch: 0,
+            };
+            let mut frame = None;
+            unsafe { device.CreateTexture2D(&desc, Some(&data), Some(&mut frame)) }
+                .map_err(error("NV12 texture"))?;
+            let frame = frame.ok_or("NV12 texture")?;
+            encoder
+                .write(&frame, i64::from(i) * interval, interval)
+                .map_err(error("write"))?;
+        }
+        unsafe { encoder.writer.Finalize() }.map_err(error("finalize"))?;
+        drop(encoder);
+        let _ = unsafe { MFShutdown() };
+        Ok(())
+    }
+
+    #[test]
+    fn encodes_nv12_frames_into_a_fragmented_mp4() {
+        check_mp4("nv12", encode_nv12);
+    }
+
+    /// Runs `encode` into a fresh file and checks it is a fragmented MP4, or
+    /// prints why it could not run here.
+    fn check_mp4(name: &str, encode: fn(&Path) -> Result<(), String>) {
+        let dir =
+            std::env::temp_dir().join(format!("jungle-clear-encode-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("video.mp4");
