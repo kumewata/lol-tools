@@ -3,6 +3,31 @@
 ジャングルのフルクリアをキャンプごとのスプリットで計測し、お手本と比べる練習アプリ。
 仕様はオーナーの Claude Docs「LoLジャングル フルクリア練習アプリ 仕様」にある。
 
+計測するのは練習ツール（Live Client Data API の `gameData.gameMode` が `PRACTICETOOL`）のときだけである。
+ランク戦や通常戦などほかのモードでは何も記録せず（画面の録画もしない）、上部に「練習ツール以外」と出す。
+
+Jungle Clear isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
+## 知人向けの入れ方（Windows）
+
+1. GitHub の Releases から `Jungle.Clear_<版>_x64-setup.exe` を落とす。
+2. 落としたファイルを実行する。インストーラに署名をしていないので、「Windows によって PC が保護されました」（Microsoft Defender SmartScreen）が出る。
+3. 「詳細情報」を押し、出てきた「実行」を押す。
+4. インストーラの指示どおりに進める。管理者権限は要らず、自分のユーザーにだけ入る。
+5. スタートメニューの「Jungle Clear」から起動し、練習ツールでゲームに入る。
+
+- 新しい版は、新しい setup.exe を同じ手順で入れ直す（自動更新はまだない）。記録したデータは残る。
+- 消すときは、Windows の「設定 → アプリ → インストールされているアプリ」から Jungle Clear をアンインストールする。「アプリデータを削除」にチェックすると、記録したデータ（`%APPDATA%\dev.kumewata.jungleclear\`）も消える。
+- 「録画で見直す」は LoL Guide アプリの録画を読む。LoL Guide を入れていなければ、この機能だけ使えない。
+- Windows 11 の「スマート アプリ コントロール」が有効な PC では、署名のないアプリは止められて実行できないことがある。
+
+### リリースの作り方（オーナー向け）
+
+1. `tauri.conf.json`・`Cargo.toml`・`package.json` の `version` をそろえて上げ、main に入れる。
+2. `jungle-clear-v<版>`（例 `jungle-clear-v0.1.0`）の tag を打って push する。
+3. `jungle-clear` ワークフローが検査とビルドのあと、setup.exe を付けた draft の GitHub Release を作る。tag と `tauri.conf.json` の版が違うと失敗する。
+4. Release の説明を確かめて公開する。
+
 ## ステップ 1：Live Client Data API の検証
 
 `probe/live_client_probe.py` は、ゲームが `https://127.0.0.1:2999` で公開する Live Client Data API を 0.25 秒ごとに取得し、1 回の取得を JSON 1 行としてファイルに追記する。
@@ -79,10 +104,11 @@ mise install                # リポジトリの .mise.toml にある Node と R
 cd apps/jungle-clear
 pnpm install
 pnpm tauri dev              # 開発起動
-pnpm tauri build            # インストーラを作る（Windows なら msi と nsis）
+pnpm tauri build            # インストーラを作る（NSIS の setup.exe だけ）
 ```
 
 Windows のインストーラは GitHub Actions の `jungle-clear` ワークフローが作り、成果物 `jungle-clear-windows` として置く。
+`jungle-clear-v*` の tag を push したときは、それを付けた draft の GitHub Release も作る（上の「リリースの作り方」）。
 Windows 11 には WebView2 が入っているので、インストーラを実行するだけで動く想定である。
 
 ### 使い方
@@ -186,6 +212,7 @@ Windows 11 には WebView2 が入っているので、インストーラを実�
 - **撃破**：前回の取得からのゴールドの増分から受動ゴールド（`passive_gold_per_sec`、既定 2.04/秒）を引き、`min_gold_gain`（既定 5）以上なら撃破の候補とする。候補はまとめて 1 キャンプにし、最後の候補の時刻を撃破時刻にする。まとまりが終わるのは、`merge_window`（既定 2 秒）候補が来ずにまとまりのゴールドが `camp_gold`（既定 60）以上のときか、`max_camp_gap`（既定 10 秒）候補が来なかったときである。CS は撃破に使わない（練習ツールでは 10 単位で、一部のキャンプでしか増えない）。
 - **リセット**：練習ツールのリセットでは `gameTime` は戻らず、レベル 1、CS 0、ゴールド 500 になる。そこで、レベルか CS が下がったとき、レベル 1・CS 0 でゴールドがちょうど 500 に跳んだとき（1 キャンプ目の前のリセットとゲーム開始）、`gameTime` が `reset_tolerance`（既定 1 秒）より大きく戻ったとき（新しいゲーム）に、試行を閉じて新しい試行を始める。
 - **切断**：取得が 2 秒続けて失敗したら、試行を閉じる。
+- **練習ツール以外**：`gameData.gameMode` が `PRACTICETOOL` でない取得（モードがない取得も含む）は、ほかの値を読まずに捨てる。計測中の試行はその時点で閉じ、録画中ならその録画も終える。次の試行と録画は練習ツールに戻ってから始まる。
 - **時刻**：撃破時刻は試行の開始（ゲーム開始か最後のリセット）からの経過で表示し、お手本もこの時計で比べる。30 秒スキップでは `gameTime` もゲーム内時計と一緒に進むので、差を取ればよい。
 - **区間**：1 つ目のキャンプの区間は、そのキャンプの初回出現（試行の開始から 0:55、グロンプだけ 1:07）から測る。2 つ目以降は前の撃破から測る。
 - **被弾開始**：前の撃破（1 つ目は試行の開始）のあと、最初に体力（`activePlayer.championStats.currentHealth`）が `min_health_drop`（既定 0.5、浮動小数の誤差よけ。実測ではラプターの小さい個体の 1〜2 の被弾もあるので、これより大きくしない）以上下がった取得の時刻を、そのキャンプの被弾開始とする。間があいたかどうかは見ない。レベルアップでは体力と最大体力（`maxHealth`）が一緒に上がるので、最大体力の増分を引いてから下がったかを見る（レベルアップと同時に殴られても取りこぼさない）。自然回復は体力を増やすだけなので数えない。撃破のゴールドと同じ取得での低下は、倒したキャンプの最後の一撃かもしれないので、次のキャンプの被弾開始にはしない。
@@ -209,7 +236,7 @@ Windows 11 には WebView2 が入っているので、インストーラを実�
 ### 録画のしかた
 
 - ヘッダーの「録画」に印があれば録る（既定は録る）。外すと、録画中のものはそこで終える。選んだ値はデータファイルの `settings.recording.enabled` に残る。
-- Live Client Data API に接続しているあいだ、2 秒ごとに LoL のゲームウィンドウ（`League of Legends.exe` のプロセスの、表示中で親を持たないトップレベルのウィンドウ）を探し、見つかったら録画を始める。ロード画面は録らない。
+- 練習ツールの試合（`gameMode` が `PRACTICETOOL`）に接続しているあいだ、2 秒ごとに LoL のゲームウィンドウ（`League of Legends.exe` のプロセスの、表示中で親を持たないトップレベルのウィンドウ）を探し、見つかったら録画を始める。ロード画面は録らない。ほかのモードでは録画しない。練習ツールの途中でほかのモードを検知したら、その時点で録画を終える。
 - ゲームから切断したとき（取得が 2 秒続けて失敗）か、アプリを閉じたときに止める。1 ゲームが 1 本の録画になり、練習ツールのリセットでは区切らない。
 - 録画中はヘッダーに「録画中」と出る。始められなかったときは「録画できない」と出て、理由はマウスを重ねると出る。空き容量が 1GB 未満のときは始めない。
 - 録り方は Windows.Graphics.Capture でウィンドウを取り、GPU で 1080p（ウィンドウの縦横比のまま、拡大はしない）の NV12 に変換し、Media Foundation の H.264（ハードウェアのエンコーダがあればそれ）で符号化する。30fps、8Mbps の固定ビットレート、キーフレームは 2 秒ごと。音声は録らない。Windows 10 1903 以降が要る。

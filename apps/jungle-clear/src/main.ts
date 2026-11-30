@@ -62,6 +62,8 @@ type TrialView = {
 };
 type Snapshot = {
   connected: boolean;
+  /** Set while the connected game is not the practice tool; "" when it gave no mode. */
+  other_mode: string | null;
   game_time: number | null;
   trial_time: number | null;
   routes: Route[];
@@ -178,8 +180,15 @@ function ownVideo(t: TrialView) {
 
 function render(s: Snapshot) {
   latest = s;
-  $("status").textContent = s.connected ? "接続中" : "ゲーム待ち";
-  $("status").classList.toggle("connected", s.connected);
+  const otherMode = s.other_mode !== null;
+  $("status").textContent = otherMode ? "練習ツール以外" : s.connected ? "接続中" : "ゲーム待ち";
+  $("status").classList.toggle("connected", s.connected && !otherMode);
+  $("status").classList.toggle("other-mode", otherMode);
+  const notice = $("mode-notice");
+  notice.hidden = !otherMode;
+  notice.textContent = otherMode
+    ? `練習ツール以外のモード（${s.other_mode || "不明"}）なので記録していません。記録は練習ツールのときだけ行います。`
+    : "";
   $("clock").textContent = clock(s.trial_time);
   renderRecording(s.recording);
 
