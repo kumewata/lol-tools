@@ -34,6 +34,8 @@ let command: (func: string, args?: unknown[]) => void = () => {};
 let playback: Playback = { time: 0, at: 0, rate: 1, playing: false };
 /** The edits that undo each key press, latest last. */
 let undoStack: Edit[][] = [];
+/** Why the player cannot play the video; key press messages never hide it. */
+let playerError = "";
 
 const inputs = (name: "time" | "start") => [
   ...$("reference-fields").querySelectorAll<HTMLInputElement>(`input[name="${name}"]`),
@@ -55,7 +57,7 @@ function writeDraft(d: Draft) {
 }
 
 function note(text: string) {
-  $("capture-note").textContent = text;
+  $("capture-note").textContent = text || playerError;
 }
 
 function isOpen(): boolean {
@@ -70,6 +72,20 @@ function now(): number {
 export function resetCapture() {
   undoStack = [];
   note("");
+  $("capture-last").textContent = "";
+}
+
+/** Names what `edits` wrote, so a press shows without scrolling to the fields. */
+function describe(edits: Edit[]): string {
+  const camps = route();
+  return edits
+    .filter((e) => e.value !== "")
+    .map(({ slot, value }) =>
+      slot.field === "anchor"
+        ? `動画 ${value} を合わせる場面`
+        : `${CAMP_LABELS[camps[slot.index]] ?? ""} の${slot.field === "kill" ? "撃破" : "殴り始め"} ${value}`,
+    )
+    .join("、");
 }
 
 function edit(edits: Edit[] | string) {
@@ -78,6 +94,8 @@ function edit(edits: Edit[] | string) {
   undoStack.push(undo);
   writeDraft(draft);
   note("");
+  const wrote = describe(edits);
+  $("capture-last").textContent = wrote ? `入れた: ${wrote}` : "時刻を空にした";
 }
 
 function undo() {
@@ -85,6 +103,7 @@ function undo() {
   if (!edits) return note("取り消せる入力がない");
   writeDraft(apply(readDraft(), edits).draft);
   note("");
+  $("capture-last").textContent = "1 つ取り消した";
 }
 
 function seek(seconds: number) {
@@ -106,6 +125,7 @@ function open() {
   $("capture").hidden = false;
   $<HTMLIFrameElement>("capture-frame").src = embedUrl(id, from, false);
   playback = { time: from, at: performance.now(), rate: 1, playing: false };
+  playerError = "";
   note("");
   $("capture").focus({ preventScroll: true });
   $("capture").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -169,7 +189,10 @@ export function installCapture(options: { route: () => Camp[]; changed: () => vo
   changed = options.changed;
   const frame = $<HTMLIFrameElement>("capture-frame");
   command = connect(frame, (event, info) => {
-    if (event === "onError") note(`この動画はアプリ内で再生できない（YouTube のエラー ${info}）。時刻は手で入れる。`);
+    if (event === "onError") {
+      playerError = `この動画はアプリ内で再生できない（YouTube のエラー ${info}）。時刻は手で入れる。`;
+      note("");
+    }
     if (event === "onPlaybackRateChange" && typeof info === "number") {
       playback = onInfo(playback, { playbackRate: info }, performance.now());
     }
