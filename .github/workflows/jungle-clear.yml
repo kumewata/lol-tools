@@ -7,7 +7,7 @@ on:
     # A tag push builds and then drafts a GitHub Release (the release job).
     # GitHub does not apply the paths filter to tag pushes.
     tags:
-      - jungle-clear-v*
+      - jungle-lap-v*
     paths:
       - apps/jungle-clear/**
       - .github/workflows/jungle-clear.yml
@@ -88,12 +88,12 @@ jobs:
       - name: Upload installer
         uses: actions/upload-artifact@v7
         with:
-          name: jungle-clear-windows
+          name: jungle-lap-windows
           path: apps/jungle-clear/src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/jungle-clear-v')
+    if: startsWith(github.ref, 'refs/tags/jungle-lap-v')
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -107,7 +107,7 @@ jobs:
       - name: Download installer
         uses: actions/download-artifact@v8
         with:
-          name: jungle-clear-windows
+          name: jungle-lap-windows
           path: apps/jungle-clear/release
 
       - name: Check the tag matches the app version
@@ -115,7 +115,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version="$(jq -r .version src-tauri/tauri.conf.json)"
-          if [ "$TAG" != "jungle-clear-v$version" ]; then
+          if [ "$TAG" != "jungle-lap-v$version" ]; then
             echo "::error::tag $TAG does not match tauri.conf.json version $version"
             exit 1
           fi
@@ -128,5 +128,5 @@ jobs:
           gh release create "$TAG" release/*-setup.exe \
             --draft \
             --verify-tag \
-            --title "Jungle Clear ${TAG#jungle-clear-v}" \
+            --title "Jungle Lap ${TAG#jungle-lap-v}" \
             --notes "Windows 用のインストーラ（署名なし）。入れ方は apps/jungle-clear/README.md の「知人向けの入れ方」を見る。"

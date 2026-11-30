@@ -141,7 +141,7 @@ pub struct Trial {
     /// Marks set while reviewing the recording, in the order they were set.
     #[serde(default)]
     pub marks: Vec<Mark>,
-    /// Id of the recording (a folder under `<Videos>/Jungle Clear`) being
+    /// Id of the recording (a folder under `<Videos>/Jungle Lap`) being
     /// made when the trial started. Trials saved before this app recorded
     /// may hold a LoL Guide id, which no longer resolves.
     #[serde(default)]

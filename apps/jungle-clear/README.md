@@ -1,31 +1,46 @@
-# jungle-clear
+# Jungle Lap
 
 ジャングルのフルクリアをキャンプごとのスプリットで計測し、お手本と比べる練習アプリ。
+旧名は Jungle Clear である（ディレクトリ名 `apps/jungle-clear` とワークフロー名 `jungle-clear` は旧名のまま）。
 仕様はオーナーの Claude Docs「LoLジャングル フルクリア練習アプリ 仕様」にある。
 
 計測するのは練習ツール（Live Client Data API の `gameData.gameMode` が `PRACTICETOOL`）のときだけである。
 ランク戦や通常戦などほかのモードでは何も記録せず（画面の録画もしない）、上部に「練習ツール以外」と出す。
 
-Jungle Clear isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+Jungle Lap isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
 
 ## 知人向けの入れ方（Windows）
 
-1. GitHub の Releases から `Jungle.Clear_<版>_x64-setup.exe` を落とす。
+1. GitHub の Releases から `Jungle.Lap_<版>_x64-setup.exe` を落とす。
 2. 落としたファイルを実行する。インストーラに署名をしていないので、「Windows によって PC が保護されました」（Microsoft Defender SmartScreen）が出る。
 3. 「詳細情報」を押し、出てきた「実行」を押す。
 4. インストーラの指示どおりに進める。管理者権限は要らず、自分のユーザーにだけ入る。
-5. スタートメニューの「Jungle Clear」から起動し、練習ツールでゲームに入る。
+5. スタートメニューの「Jungle Lap」から起動し、練習ツールでゲームに入る。
 
 - 新しい版は、新しい setup.exe を同じ手順で入れ直す（自動更新はまだない）。記録したデータは残る。
-- 消すときは、Windows の「設定 → アプリ → インストールされているアプリ」から Jungle Clear をアンインストールする。「アプリデータを削除」にチェックすると、記録したデータ（`%APPDATA%\dev.kumewata.jungleclear\`）も消える。
-- 「録画で見直す」は LoL Guide アプリの録画を読む。LoL Guide を入れていなければ、この機能だけ使えない。
+- 消すときは、Windows の「設定 → アプリ → インストールされているアプリ」から Jungle Lap をアンインストールする。アンインストーラに「アプリデータを削除」が出てチェックした場合は、記録したデータ（`%APPDATA%\dev.kumewata.junglelap\`）も消える。録画（ビデオフォルダの `Jungle Lap`）は消えない。
 - Windows 11 の「スマート アプリ コントロール」が有効な PC では、署名のないアプリは止められて実行できないことがある。
+
+### Jungle Clear（旧名）からの入れ替え
+
+インストーラは、アプリ名ごとに別のアプリとして入れる。
+Jungle Lap を入れても Jungle Clear は上書きされず、2 つが並ぶ（アンインストールの登録、入れ先 `%LOCALAPPDATA%\<アプリ名>`、スタートメニューのショートカットがどれもアプリ名で決まるため）。
+次の順で入れ替える。
+
+1. Jungle Clear を閉じ、Jungle Lap を入れて 1 回起動する。
+2. 起動したとき、`%APPDATA%\dev.kumewata.junglelap\store.json` がなく `%APPDATA%\dev.kumewata.jungleclear\store.json` があれば、古いフォルダのファイルを新しいフォルダにコピーする。古いフォルダは消さない。
+3. 録画のフォルダは、ビデオフォルダの `Jungle Lap` がなく `Jungle Clear` があれば、`Jungle Lap` に名前を変える。名前を変えられなかったとき（ほかのアプリが開いているなど）は、`Jungle Clear` をそのまま読み書きし、次に録画のフォルダを使うときにまた名前の変更を試す。
+4. ルート・お手本・これまでの試行と録画が出ることを確かめてから、「インストールされているアプリ」で Jungle Clear をアンインストールする。このとき「アプリデータを削除」にはチェックしない（チェックしても消えるのは古いフォルダだけだが、念のため残す）。
+5. 古いデータのフォルダ `%APPDATA%\dev.kumewata.jungleclear\` は、要らなくなったら手で消してよい。
+
+Jungle Lap を一度起動してから Jungle Clear を使っても、その記録は Jungle Lap に移らない（コピーは新しいフォルダに `store.json` がないときだけ行う）。
+表の「内訳を出す」の開閉の状態は WebView の保存領域にあり、引き継がない。
 
 ### リリースの作り方（オーナー向け）
 
 1. `tauri.conf.json`・`Cargo.toml`・`package.json` の `version` をそろえて上げ、main に入れる。
-2. `jungle-clear-v<版>`（例 `jungle-clear-v0.1.0`）の tag を打って push する。
-3. `jungle-clear` ワークフローが検査とビルドのあと、setup.exe を付けた draft の GitHub Release を作る。tag と `tauri.conf.json` の版が違うと失敗する。
+2. `jungle-lap-v<版>`（例 `jungle-lap-v0.1.0`）の tag を打って push する。
+3. `jungle-clear` ワークフローが検査とビルドのあと、setup.exe を付けた draft の GitHub Release「Jungle Lap <版>」を作る。tag と `tauri.conf.json` の版が違うと失敗する。
 4. Release の説明を確かめて公開する。
 
 ## ステップ 1：Live Client Data API の検証
@@ -107,8 +122,8 @@ pnpm tauri dev              # 開発起動
 pnpm tauri build            # インストーラを作る（NSIS の setup.exe だけ）
 ```
 
-Windows のインストーラは GitHub Actions の `jungle-clear` ワークフローが作り、成果物 `jungle-clear-windows` として置く。
-`jungle-clear-v*` の tag を push したときは、それを付けた draft の GitHub Release も作る（上の「リリースの作り方」）。
+Windows のインストーラは GitHub Actions の `jungle-clear` ワークフローが作り、成果物 `jungle-lap-windows` として置く。
+`jungle-lap-v*` の tag を push したときは、それを付けた draft の GitHub Release も作る（上の「リリースの作り方」）。
 Windows 11 には WebView2 が入っているので、インストーラを実行するだけで動く想定である。
 
 ### 使い方
@@ -225,7 +240,8 @@ Windows 11 には WebView2 が入っているので、インストーラを実�
 既知の弱点：無限ゴールドではゴールドが増えないので自動検知できない（手動で区切る）。キャンプが湧いた後のアイテムの売却や購入の取り消しは、撃破やリセットと見分けられない。レベル 1 のまま、ゴールドが 500 のときにリセットしても区切れない。
 
 変えるときはアプリを閉じてから、データファイルの `settings` を編集する。
-データファイルの場所は、Mac が `~/Library/Application Support/dev.kumewata.jungleclear/store.json`、Windows が `%APPDATA%\dev.kumewata.jungleclear\store.json` である。
+データファイルの場所は、Mac が `~/Library/Application Support/dev.kumewata.junglelap/store.json`、Windows が `%APPDATA%\dev.kumewata.junglelap\store.json` である。
+起動したときに新しい場所に `store.json` がなく、旧名 Jungle Clear の場所（`dev.kumewata.jungleclear`）にあれば、旧い場所のファイルを新しい場所へコピーする（旧い場所は消さない。`src-tauri/src/migrate.rs`）。
 
 ## ステップ 5：録画で見直す
 
@@ -241,8 +257,8 @@ Windows 11 には WebView2 が入っているので、インストーラを実�
 - 録画中はヘッダーに「録画中」と出る。始められなかったときは「録画できない」と出て、理由はマウスを重ねると出る。空き容量が 1GB 未満のときは始めない。
 - 録り方は Windows.Graphics.Capture でウィンドウを取り、GPU で 1080p（ウィンドウの縦横比のまま、拡大はしない）の NV12 に変換し、Media Foundation の H.264（ハードウェアのエンコーダがあればそれ）で符号化する。30fps、8Mbps の固定ビットレート、キーフレームは 2 秒ごと。音声は録らない。Windows 10 1903 以降が要る。
 - 録画中は LoL のウィンドウのまわりに Windows の黄色い枠が出る（録画には映らない）。
-- 保存先はビデオフォルダの `Jungle Clear\<id>\`（Windows なら `%USERPROFILE%\Videos\Jungle Clear`）。`<id>` は開始時刻（UTC）の `20261130-123456-789` の形。中身は `video.mp4`（断片化 MP4。アプリが落ちてもそこまで再生できる）、`recording.json`、`timeline.json` である。1 分で約 60MB、30 分で約 1.8GB になる（ビットレートからの計算）。
-- このアプリが作った録画（`recording.json` の `source` が `jungle-clear`）の合計が 20GB を超えたら、録画の開始と終了のときに古いものから消す。ほかのファイルやフォルダは消さない。
+- 保存先はビデオフォルダの `Jungle Lap\<id>\`（Windows なら `%USERPROFILE%\Videos\Jungle Lap`）。旧名のときの `Jungle Clear` があり `Jungle Lap` がなければ、`Jungle Lap` に名前を変えて使う。名前を変えられなければ `Jungle Clear` をそのまま使う。`<id>` は開始時刻（UTC）の `20261130-123456-789` の形。中身は `video.mp4`（断片化 MP4。アプリが落ちてもそこまで再生できる）、`recording.json`、`timeline.json` である。1 分で約 60MB、30 分で約 1.8GB になる（ビットレートからの計算）。
+- このアプリが作った録画（`recording.json` の `source` が `jungle-clear`。旧名のときの録画も数えるため、改名後も値は変えない）の合計が 20GB を超えたら、録画の開始と終了のときに古いものから消す。ほかのファイルやフォルダは消さない。
 - 画質と上限は、アプリを閉じてからデータファイルの `settings.recording`（`height` 既定 1080、`fps` 既定 30、`bitrate` 既定 8000000、`max_total_gb` 既定 20）で変える。
 
 1. 「録画で見直す」で試行を選ぶ（「これまでの試行」の各行の「録画で見る」でも開ける）。試行の一覧には、これまでの試行と同じく開始の日時（なければ「日時不明」）を出す。録画が見つかれば、その試行の開始（ゲーム開始か練習ツールのリセット）の 1 秒前で止める（自動再生はしない）。
@@ -271,7 +287,7 @@ Windows 11 には WebView2 が入っているので、インストーラを実�
 - `timeline.json` は録画中 2 秒ごとと終了時に、一時ファイルに書いてから置き換える。落ちたときに失うのは最後の 2 秒分である。
 - `recording.json` の `status` は録画中が `recording`、終わると `ready` になる。落ちて `recording` のまま残った録画も、`timeline.json` と `video.mp4` があれば読む。
 - 読み込みは `src-tauri/src/recording.rs`、録画は `src-tauri/src/capture/`（Windows の部分は `win.rs`）にある。読めない録画は飛ばし、その試行は「録画なし」として動く。
-- 動画は Tauri の asset プロトコルで再生する。読める範囲は `tauri.conf.json` の `assetProtocol.scope` でビデオフォルダの `Jungle Clear` 以下に限っている。
+- 動画は Tauri の asset プロトコルで再生する。読める範囲は `tauri.conf.json` の `assetProtocol.scope` でビデオフォルダの `Jungle Lap` 以下（名前を変えられなかったときのために `Jungle Clear` 以下も）に限っている。
 
 2026-11-29 の LoL Guide の録画（練習ツール、タロン）で確かめたずれ：記録された撃破時刻は、映像で撃破が見える時刻より 0.2〜0.4 秒遅い。被弾開始（体力の低下）は、最初の攻撃が当たる映像より約 0.7 秒遅い（青バフ）。自前の録画ではまだ測っていない。
 

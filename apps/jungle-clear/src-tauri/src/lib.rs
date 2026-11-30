@@ -1,6 +1,7 @@
 mod capture;
 mod compare;
 mod live;
+mod migrate;
 mod model;
 mod recording;
 mod review;
@@ -526,7 +527,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let path = app.path().app_data_dir()?.join("store.json");
+            let data_dir = app.path().app_data_dir()?;
+            // Data saved as Jungle Clear lives under the old identifier.
+            if let Some(old) = data_dir.parent().map(|p| p.join(migrate::OLD_IDENTIFIER))
+                && let Err(err) = migrate::copy_app_data(&old, &data_dir)
+            {
+                eprintln!("could not copy data from {} ({err})", old.display());
+            }
+            let path = data_dir.join("store.json");
             let recordings = review::recordings_dir(app.handle());
             let state = App::new(path, recordings);
             let changes = state.recorder.changes();
