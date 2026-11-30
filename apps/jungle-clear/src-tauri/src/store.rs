@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::capture::RecordSettings;
 use crate::model::{
     Reference, Route, Trial, TrialStatus, builtin_routes, manual_sources, parse_champion,
     parse_reference_times, parse_reference_video,
@@ -17,6 +18,8 @@ pub struct Settings {
     pub detect: DetectConfig,
     /// What the stats count, as last chosen.
     pub stats: StatsFilter,
+    /// Whether and how the game is recorded.
+    pub recording: RecordSettings,
 }
 
 /// Everything the app keeps between runs, stored as one JSON file.

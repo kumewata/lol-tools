@@ -160,19 +160,10 @@ pub struct TrialTime {
     pub length_s: Option<f64>,
 }
 
-/// Wall-clock start of `trial`: the saved one, or read off its recording
-/// (the linked one, else the one it matches).
+/// Wall-clock start of `trial`: the saved one, or read off its recording.
 fn known_start_ms(trial: &Trial, recordings: &[Recording]) -> Option<u64> {
     trial.started_at_ms.or_else(|| {
-        let r = match &trial.recording {
-            Some(id) => recordings.iter().find(|r| &r.id == id)?,
-            None => recording::find_for_trial(
-                recordings,
-                Some(trial.id),
-                trial.started_at,
-                &trial.kills,
-            )?,
-        };
+        let r = recording_of(trial, recordings)?;
         let v = r.video_at(trial.started_at)?;
         Some(r.started_at_ms + (v * 1000.0) as u64)
     })
@@ -234,7 +225,8 @@ pub struct ReviewState {
     recordings: Option<Vec<Recording>>,
 }
 
-fn recordings_dir(handle: &AppHandle) -> Option<PathBuf> {
+/// `<Videos>/Jungle Clear`, where recordings are made and read.
+pub fn recordings_dir(handle: &AppHandle) -> Option<PathBuf> {
     handle
         .path()
         .video_dir()
@@ -352,22 +344,17 @@ fn trial_summary(t: &Trial, route: Option<Route>) -> TrialSummary {
     }
 }
 
-/// The recording of a trial: the linked one, or one found for it. A linked
-/// recording that is gone is looked for again. Trial ids start at the app's
-/// launch time in ms (see `App::new`), which bounds the time.
+/// The recording a trial was linked to when it started, if it is still
+/// there. Trials from before this app recorded (linked to a LoL Guide
+/// recording or to none) have none.
 fn recording_of<'a>(trial: &Trial, recordings: &'a [Recording]) -> Option<&'a Recording> {
-    trial
-        .recording
-        .as_ref()
-        .and_then(|id| recordings.iter().find(|r| &r.id == id))
-        .or_else(|| {
-            recording::find_for_trial(recordings, Some(trial.id), trial.started_at, &trial.kills)
-        })
+    let id = trial.recording.as_ref()?;
+    recordings.iter().find(|r| &r.id == id)
 }
 
 /// Ids of the finished trials that have a recording, so the split tables
 /// outside the review link their own times only where a recording can play
-/// them. Nothing is linked or saved here; opening the trial does that.
+/// them.
 #[tauri::command]
 pub fn review_recorded(
     handle: AppHandle,
@@ -391,8 +378,8 @@ pub fn review_recorded(
         .collect())
 }
 
-/// Runs `f` on a finished trial and its recording (found and linked here if
-/// needed), saves the store if anything changed, and returns the review.
+/// Runs `f` on a finished trial and its recording, saves the store if
+/// anything changed, and returns the review.
 fn with_trial(
     handle: &AppHandle,
     app: &Apps,
@@ -420,12 +407,7 @@ fn with_trial(
         return Err("計測中の試行は見直せません".into());
     }
     let before = trial.clone();
-    // A linked recording that is gone is looked for again. Trial ids start
-    // at the app's launch time in ms (see `App::new`), which bounds the time.
     let recording = recording_of(trial, recordings);
-    if let Some(r) = recording {
-        trial.recording = Some(r.id.clone());
-    }
     f(trial, &camps, recording)?;
     let trial = trial.clone();
     if trial != before {

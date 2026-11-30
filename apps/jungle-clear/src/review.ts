@@ -20,7 +20,7 @@ import {
 import { layoutVideos, refVideoOption } from "./refplayer";
 import { type ReviewRequest, refreshRecorded } from "./ownvideo";
 
-// Reviewing a trial on the LoL Guide recording. Mirrors src-tauri/src/review.rs.
+// Reviewing a trial on its recording. Mirrors src-tauri/src/review.rs.
 type MarkKind = "attack_start" | "leave_start";
 // The trial history's split row plus what the recording adds.
 type ReviewRow = SplitRow & {
@@ -145,7 +145,7 @@ function lossAction(loss: Loss, r: ReviewRow): string {
 }
 
 function recordingRange(r: RecordingTimes | null): string {
-  return r ? `${dateTime(r.started_at_ms)}〜${hourMinute(r.ended_at_ms)}（${r.id.slice(0, 8)}）` : "なし";
+  return r ? `${dateTime(r.started_at_ms)}〜${hourMinute(r.ended_at_ms)}（${r.id}）` : "なし";
 }
 
 // Explains a missing recording: when the trial was and which recordings are around it.
@@ -168,14 +168,17 @@ function nearbyText(v: ReviewView): string[] {
     : t.from_ms;
   const gapFrom = before ? dateTime(before.ended_at_ms) : "それより前";
   const gapTo = after ? dateTime(after.started_at_ms) : "いま";
+  // Why there can be no recording: recording was off or failed, it was
+  // deleted over the size limit, or the trial is older than own recording.
+  const why = "（録画を切っていた、録画できなかった、容量の上限で消した、自前の録画を入れる前の試行のどれか）";
   let verdict: string;
   if (before && before.ended_at_ms > t.from_ms) {
-    verdict = "直前の録画はこの時刻にも続いているが、試行の撃破と録画のゴールドが合わなかった。";
+    // Trials are linked to the recording running when they start.
+    verdict = "直前の録画はこの時刻にも続いているが、この試行は録画に結び付いていない（自前の録画を入れる前の試行）。";
   } else if (latestStart !== null && (!after || after.started_at_ms > latestStart)) {
-    // A recording is matched by showing the trial's start, and none does.
-    verdict = `${gapFrom}〜${gapTo} は LoL Guide の録画がなく、この試行はその間に始まっている。この時間の録画はない。`;
+    verdict = `${gapFrom}〜${gapTo} は録画がなく、この試行はその間に始まっている${why}。`;
   } else {
-    verdict = `${gapFrom}〜${gapTo} は LoL Guide の録画がない。この試行がその間なら録画はない。`;
+    verdict = `${gapFrom}〜${gapTo} は録画がない。この試行がその間なら録画はない${why}。`;
   }
   return [
     `この試行: ${when}`,
@@ -212,7 +215,7 @@ function render(v: ReviewView) {
       video.src = convertFileSrc(v.recording.video_path);
     }
     const started = new Date(v.recording.started_at_ms).toLocaleString();
-    $("review-info").textContent = `録画 ${v.recording.id.slice(0, 8)}（${started} 開始）`;
+    $("review-info").textContent = `録画 ${v.recording.id}（${started} 開始）`;
   } else {
     loadedVideo = null;
     video.removeAttribute("src");

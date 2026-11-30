@@ -23,7 +23,7 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$VIDEO/LoL Guide/**/*"
+          "$VIDEO/Jungle Clear/**/*"
         ]
       }
     }

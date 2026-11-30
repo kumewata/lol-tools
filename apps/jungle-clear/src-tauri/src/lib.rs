@@ -1,3 +1,4 @@
+mod capture;
 mod compare;
 mod live;
 mod model;
@@ -12,9 +13,10 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_opener::OpenerExt;
 
+use capture::{RecordStatus, Recorder, TimelineSample};
 use compare::{Breakdown, Loss, SplitRow, biggest_loss, breakdown, trial_rows};
 use model::{
     Camp, Reference, Route, Trial, manual_sources, parse_champion, parse_reference_times,
@@ -37,6 +39,7 @@ struct App {
     game_time: Option<f64>,
     /// Minutes the window's clock is ahead of UTC, for where "today" begins.
     utc_offset_min: i32,
+    recorder: Recorder,
 }
 
 #[derive(Serialize, PartialEq)]
@@ -69,6 +72,7 @@ struct Snapshot {
     stats_filter: StatsFilter,
     /// The route's stats under `stats_filter`, against the selected reference.
     stats: Stats,
+    recording: RecordStatus,
 }
 
 fn now_ms() -> u64 {
@@ -78,7 +82,8 @@ fn now_ms() -> u64 {
 }
 
 impl App {
-    fn new(path: PathBuf) -> Self {
+    /// `recordings`: where recordings go (`None` without a video folder).
+    fn new(path: PathBuf, recordings: Option<PathBuf>) -> Self {
         let store = Store::load(&path);
         let route = store.active_route();
         let tracker = Tracker::new(
@@ -94,6 +99,7 @@ impl App {
             connected: false,
             game_time: None,
             utc_offset_min: 0,
+            recorder: Recorder::new(recordings),
         }
     }
 
@@ -178,6 +184,7 @@ impl App {
             stats_filter: self.store.settings.stats.clone(),
             stats,
             route,
+            recording: self.recorder.status(&self.store.settings.recording),
         }
     }
 
@@ -223,6 +230,20 @@ fn get_snapshot(app: Shared, utc_offset_minutes: Option<i32>) -> Result<Snapshot
 fn set_stats_filter(app: Shared, filter: StatsFilter) -> Result<Snapshot, String> {
     with_app(&app, |a| {
         a.store.settings.stats = filter;
+        a.save();
+        Ok(())
+    })
+}
+
+/// Turns recording on or off and keeps it for the next run. Turning it off
+/// finishes the recording being made.
+#[tauri::command]
+fn set_recording(app: Shared, enabled: bool) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        a.store.settings.recording.enabled = enabled;
+        if !enabled {
+            a.recorder.stop();
+        }
         a.save();
         Ok(())
     })
@@ -420,7 +441,11 @@ async fn poll(handle: AppHandle) {
     let mut failures = 0u32;
     let mut last_emitted = None;
     loop {
+        let sent = capture::ticks_now();
         let result = live::fetch(&client).await;
+        // The game read its clock somewhere during the request; the middle
+        // is the best guess, which takes out half the round trip.
+        let read_at = sent + (capture::ticks_now() - sent) / 2;
         let snapshot = {
             let state = handle.state::<Mutex<App>>();
             let Ok(mut app) = state.lock() else { return };
@@ -429,9 +454,22 @@ async fn poll(handle: AppHandle) {
                     failures = 0;
                     app.connected = true;
                     app.game_time = Some(sample.game_time);
+                    let now = now_ms();
+                    let settings = app.store.settings.recording.clone();
+                    let recording = app.recorder.sample(
+                        &settings,
+                        TimelineSample {
+                            tick: read_at,
+                            game_time: sample.game_time,
+                            gold: sample.gold,
+                            level: sample.level,
+                        },
+                        now,
+                    );
                     let closed = app.tracker.feed(sample);
-                    app.tracker.stamp_start(now_ms());
+                    app.tracker.stamp_start(now);
                     app.tracker.stamp_champion(champion.as_deref());
+                    app.tracker.stamp_recording(recording.as_deref());
                     app.record(closed);
                 }
                 Err(_) => {
@@ -441,6 +479,7 @@ async fn poll(handle: AppHandle) {
                         app.game_time = None;
                         let closed = app.tracker.disconnect();
                         app.record(closed);
+                        app.recorder.stop();
                     }
                 }
             }
@@ -460,7 +499,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("store.json");
-            app.manage(Mutex::new(App::new(path)));
+            let recordings = review::recordings_dir(app.handle());
+            app.manage(Mutex::new(App::new(path, recordings)));
             app.manage(Mutex::new(review::ReviewState::default()));
             tauri::async_runtime::spawn(poll(app.handle().clone()));
             Ok(())
@@ -468,6 +508,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             set_stats_filter,
+            set_recording,
             select_route,
             save_route,
             select_reference,
@@ -484,6 +525,14 @@ pub fn run() {
             review::review_set_mark,
             review::review_undo_mark,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|handle, event| {
+            // Finish the video and its files before the process goes.
+            if let RunEvent::Exit = event
+                && let Ok(mut app) = handle.state::<Mutex<App>>().lock()
+            {
+                app.recorder.stop();
+            }
+        });
 }
