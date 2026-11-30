@@ -18,6 +18,7 @@ import {
 } from "./splits";
 import { refVideoOption, setReference } from "./refplayer";
 import { anchorLabel, parseClock, videoClock } from "./refvideo";
+import { installCapture, resetCapture } from "./captureui";
 import { type ReviewRequest, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
 import {
   type Stats,
@@ -128,6 +129,7 @@ const referenceInputs = (name: "time" | "start") => [
 
 function setEditing(reference: Reference | null) {
   editingId = reference?.id ?? null;
+  resetCapture();
   $<HTMLInputElement>("reference-name").value = reference?.name ?? "";
   $<HTMLInputElement>("reference-champion").value = reference?.champion ?? "";
   referenceInputs("time").forEach((input, i) => {
@@ -263,6 +265,7 @@ function render(s: Snapshot) {
         </fieldset>`,
       )
       .join("");
+    resetCapture();
     showAnchorLabel();
   }
   // Switching routes or deleting the reference ends the edit.
@@ -345,6 +348,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
   });
   $("reference-fields").addEventListener("input", showAnchorLabel);
+  installCapture({ route: () => latest?.route.camps ?? [], changed: showAnchorLabel });
   $("reference-cancel").addEventListener("click", () => setEditing(null));
   $("edit-reference").addEventListener("click", () => {
     const reference = latest?.references.find((r) => r.id === latest?.reference_id);

@@ -107,6 +107,9 @@
           各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
           お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。動画で最初のキャンプを殴り始めた瞬間に止めて、その動画の時刻を入れる。お手本に最初のキャンプの殴り始めがなければ、キャンプが出現した瞬間（0:55、グロンプは 1:07）で合わせる。
         </p>
+        <p class="hint">
+          「動画を見ながら入力」で、URL の動画をここで再生しながらキーで入れられる。最初のキャンプを殴り始めた瞬間に <kbd>S</kbd>（そこを 0:55 とする）、撃破のたびに <kbd>K</kbd>、殴り始めは <kbd>A</kbd>（任意）。ルートの順に、空いている欄へ入る。間違えたら <kbd>Z</kbd> で 1 つ戻すか、欄を直接直す。
+        </p>
         <form id="reference-form">
           <p id="reference-editing" class="editing" hidden>
             <span id="reference-editing-text"></span>
@@ -125,6 +128,31 @@
               ><span id="reference-video-anchor-label">最初のキャンプを殴り始めた場面が動画の</span>
               <input id="reference-video-anchor" placeholder="例: 4:13" size="8"
             /></label>
+            <button id="capture-open" type="button" title="URL の動画をここで再生し、キーで時刻を入れる">動画を見ながら入力</button>
+            <div id="capture" class="ref-video capture" tabindex="-1" hidden>
+              <p class="ref-video-head">
+                <span id="capture-at" class="hint"></span>
+                <span id="capture-rates">
+                  <button type="button" data-rate="0.25">0.25 倍</button>
+                  <button type="button" data-rate="0.5">0.5 倍</button>
+                  <button type="button" data-rate="1">1 倍</button>
+                </span>
+                <button id="capture-clear" type="button" title="撃破と殴り始めの欄を空にする（Z で戻せる）">時刻を空にする</button>
+                <button id="capture-close" type="button">閉じる</button>
+              </p>
+              <div class="frame">
+                <iframe
+                  id="capture-frame"
+                  title="お手本の動画（入力用）"
+                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                  allowfullscreen
+                  referrerpolicy="strict-origin-when-cross-origin"
+                ></iframe>
+              </div>
+              <p id="capture-keys" class="keys"></p>
+              <p id="capture-last" class="hint"></p>
+              <p id="capture-note" class="error"></p>
+            </div>
           </fieldset>
           <button id="reference-submit" type="submit">保存して選ぶ</button>
         </form>

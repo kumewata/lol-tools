@@ -2,12 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type { Camp } from "./splits.ts";
 import { anchorTime, embedUrl, videoClock, videoId, videoOffset } from "./refvideo.ts";
+import { connect } from "./ytframe.ts";
 
 // The reference's YouTube video, embedded next to the own recording in the
 // recording review. Any `[data-ref-video]` element in the window opens it at
 // that video second; the browser button opens the same moment on youtube.com.
-// The player is driven by postMessage (the IFrame Player API's protocol),
-// which needs no YouTube script in the page.
 
 export type VideoReference = {
   id: string;
@@ -17,7 +16,6 @@ export type VideoReference = {
   video_anchor: number | null;
 };
 
-const ORIGIN = "https://www.youtube-nocookie.com";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let reference: VideoReference | null = null;
@@ -33,13 +31,8 @@ function frame(): HTMLIFrameElement {
   return $<HTMLIFrameElement>("ref-video-frame");
 }
 
-function post(message: object) {
-  frame().contentWindow?.postMessage(JSON.stringify(message), ORIGIN);
-}
-
-function command(func: string, args: unknown[] = []) {
-  post({ event: "command", func, args, id: 1, channel: "widget" });
-}
+/** Sends the player a command; set once the page has loaded. */
+let command: (func: string, args?: unknown[]) => void = () => {};
 
 function showNote(text: string | null) {
   $("ref-video-note").textContent = text ?? "";
@@ -131,24 +124,13 @@ window.addEventListener("DOMContentLoaded", () => {
   }, true);
   $("ref-video-browser").addEventListener("click", () => void openInBrowser(at));
   $("ref-video-close").addEventListener("click", close);
-  // Asks the player for its events (its time and errors) once it has loaded.
-  frame().addEventListener("load", () => {
-    if (frame().src) post({ event: "listening", id: 1, channel: "widget" });
-  });
-  window.addEventListener("message", (e) => {
-    if (e.origin !== ORIGIN || e.source !== frame().contentWindow || typeof e.data !== "string") return;
-    let data: { event?: string; info?: unknown };
-    try {
-      data = JSON.parse(e.data);
-    } catch {
-      return;
-    }
-    if (data.event === "onReady" || data.event === "initialDelivery") ready = true;
-    if (data.event === "onError") showNote(errorText(data.info));
-    const info = data.info as { currentTime?: unknown } | null;
-    if ((data.event === "infoDelivery" || data.event === "initialDelivery") && typeof info?.currentTime === "number") {
+  command = connect(frame(), (event, info) => {
+    if (event === "onReady" || event === "initialDelivery") ready = true;
+    if (event === "onError") showNote(errorText(info));
+    const time = (info as { currentTime?: unknown } | null)?.currentTime;
+    if ((event === "infoDelivery" || event === "initialDelivery") && typeof time === "number") {
       ready = true;
-      at = info.currentTime;
+      at = time;
     }
   });
 });
