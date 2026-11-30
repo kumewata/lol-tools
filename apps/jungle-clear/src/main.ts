@@ -20,6 +20,7 @@ import { refVideoOption, setReference } from "./refplayer";
 import { anchorLabel, parseClock, videoClock } from "./refvideo";
 import { installCapture, resetCapture } from "./captureui";
 import { installTrialEdit } from "./trialedit";
+import { type Route, type RouteUse, installRouteEdit, routeListHtml, routeLocks } from "./routeedit";
 import { type ReviewRequest, lacksRecording, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
 import {
   type Stats,
@@ -34,7 +35,6 @@ import {
 } from "./stats";
 
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
-type Route = { id: string; name: string; camps: Camp[]; builtin: boolean };
 type Reference = {
   id: string;
   route_id: string;
@@ -69,6 +69,8 @@ type Snapshot = {
   game_time: number | null;
   trial_time: number | null;
   routes: Route[];
+  /** What uses each user-made route. */
+  route_uses: RouteUse[];
   route: Route;
   references: Reference[];
   reference_id: string | null;
@@ -134,7 +136,7 @@ function earlyKillNote(t: TrialView): string {
   return `<span class="gap" title="キャンプが湧く前（0:55、グロンプは 1:07）の撃破は、ショップの返金などを撃破と誤検出したもの。その撃破から先は表と集計に入れない">湧く前の撃破 ${t.ignored_kills} 件を除外</span>`;
 }
 
-let renderedRouteId: string | null = null;
+let renderedRouteKey: string | null = null;
 let latest: Snapshot | null = null;
 /** The reference the input form overwrites; null while it adds a new one. */
 let editingId: string | null = null;
@@ -282,6 +284,7 @@ function render(s: Snapshot) {
     : `<p class="hint">まだ記録がない。</p>`;
 
   renderStats(s);
+  renderRoutes(s);
 
   const finished = JSON.stringify(
     [...(s.current ? [s.current] : []), ...s.history].filter((t) => t.status !== "in_progress").map((t) => t.id),
@@ -302,8 +305,10 @@ function render(s: Snapshot) {
     completed.some((t) => String(t.id) === fromTrial.value) ? fromTrial.value : "",
   );
 
-  if (renderedRouteId !== s.route.id) {
-    renderedRouteId = s.route.id;
+  // Reordering the selected route changes its camps but not its id.
+  const routeKey = JSON.stringify([s.route.id, s.route.camps]);
+  if (renderedRouteKey !== routeKey) {
+    renderedRouteKey = routeKey;
     $("reference-fields").innerHTML = s.route.camps
       .map(
         (camp) => `<fieldset>
@@ -376,11 +381,43 @@ async function call(command: string, args: Record<string, unknown> = {}): Promis
 }
 
 let routeDraft: Camp[] = [];
+/** The route the route form reorders; null while it makes a new one. */
+let reorderingId: string | null = null;
 
 function renderDraft() {
   $("route-draft").textContent = routeDraft.length
     ? routeDraft.map((c) => CAMP_LABELS[c]).join(" → ")
     : "（キャンプを順に押す）";
+}
+
+/** Points the route form at reordering `route`, or back at making a new one. */
+function setReordering(route: Route | null) {
+  reorderingId = route?.id ?? null;
+  routeDraft = [];
+  renderDraft();
+  $("route-editing").hidden = !route;
+  $("route-editing-text").textContent = route
+    ? `「${route.name}」の順番を直している（いま: ${route.camps.map((c) => CAMP_LABELS[c]).join(" → ")}）。キャンプを新しい順に押す。`
+    : "";
+  $("route-name-field").hidden = route !== null;
+  $("route-form-title").textContent = route ? "ルートの順番を直す" : "ルートを作る";
+  $("route-submit").textContent = route ? "順番を保存" : "保存して選ぶ";
+}
+
+function renderRoutes(s: Snapshot) {
+  const state = { selected: s.route.id, running: s.current?.route_id ?? null };
+  // The browser rewrites attributes, so compare what was set, not innerHTML.
+  const html = routeListHtml(s.routes, s.route_uses, state);
+  const list = $("route-list");
+  if (list.dataset.key !== html) {
+    list.innerHTML = html;
+    list.dataset.key = html;
+  }
+  // The route went away or became used: the reorder cannot be saved.
+  const reordering = s.routes.find((r) => r.id === reorderingId);
+  if (reorderingId !== null && (!reordering || routeLocks(reordering, s.route_uses.find((u) => u.route_id === reorderingId), state).reorder)) {
+    setReordering(null);
+  }
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
@@ -404,9 +441,24 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   $("route-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (reorderingId !== null) {
+      if (await call("reorder_route", { routeId: reorderingId, camps: routeDraft })) setReordering(null);
+      return;
+    }
     await call("save_route", { name: $<HTMLInputElement>("route-name").value, camps: routeDraft });
     routeDraft = [];
     renderDraft();
+  });
+  $("route-cancel").addEventListener("click", () => setReordering(null));
+  installRouteEdit({
+    routes: () => latest?.routes ?? [],
+    uses: () => latest?.route_uses ?? [],
+    state: () => ({ selected: latest?.route.id ?? "", running: latest?.current?.route_id ?? null }),
+    call,
+    reorder: (route) => {
+      setReordering(route);
+      $("route-form").scrollIntoView({ behavior: "smooth", block: "start" });
+    },
   });
 
   $("reference-form").addEventListener("submit", async (e) => {

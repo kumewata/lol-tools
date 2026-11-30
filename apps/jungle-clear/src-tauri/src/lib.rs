@@ -24,7 +24,7 @@ use model::{
     parse_reference_video, youtube_url_at, youtube_video_id,
 };
 use stats::{Stats, StatsFilter, local_day_start, route_stats};
-use store::Store;
+use store::{RouteUse, Store};
 use tracker::Tracker;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -78,6 +78,8 @@ struct Snapshot {
     /// In-game clock: seconds since the running trial began (a reset restarts it).
     trial_time: Option<f64>,
     routes: Vec<Route>,
+    /// What uses each user-made route, in `Store::routes` order.
+    route_uses: Vec<RouteUse>,
     route: Route,
     references: Vec<Reference>,
     reference_id: Option<String>,
@@ -277,6 +279,41 @@ impl App {
         Ok(())
     }
 
+    /// The route the tracker is timing a trial on, if one is running.
+    fn running_route(&self) -> Option<&str> {
+        self.tracker.current().map(|t| t.route_id.as_str())
+    }
+
+    /// Camps of a route the running trial is on cannot change: its kills
+    /// are counted against them.
+    fn reorder_route(&mut self, route_id: &str, camps: Vec<Camp>) -> Result<(), String> {
+        if self.running_route() == Some(route_id) {
+            return Err(
+                "いま走っている試行のルートは、別のルートを選んでから順番を直してください".into(),
+            );
+        }
+        self.store.reorder_route(route_id, camps)?;
+        if self.store.selected_route.as_deref() == Some(route_id) {
+            // No trial runs on it, so this closes nothing.
+            let route = self.store.active_route();
+            self.select_route(route);
+        }
+        self.save();
+        Ok(())
+    }
+
+    /// The selected route and the running trial's route stay.
+    fn delete_route(&mut self, route_id: &str, with_trials: bool) -> Result<(), String> {
+        if self.store.active_route().id == route_id || self.running_route() == Some(route_id) {
+            return Err(
+                "いま選んでいるルートは消せません。別のルートを選んでから消してください".into(),
+            );
+        }
+        self.store.delete_route(route_id, with_trials)?;
+        self.save();
+        Ok(())
+    }
+
     fn snapshot(&self) -> Snapshot {
         let route = self.store.active_route();
         let current = self.tracked();
@@ -304,6 +341,12 @@ impl App {
             game_time: self.game_time,
             trial_time: self.game_time.zip(current).map(|(g, t)| g - t.started_at),
             routes: self.store.all_routes(),
+            route_uses: self
+                .store
+                .routes
+                .iter()
+                .map(|r| self.store.route_use(&r.id))
+                .collect(),
             references: self
                 .store
                 .references
@@ -421,6 +464,29 @@ fn save_route(app: Shared, name: String, camps: Vec<Camp>) -> Result<Snapshot, S
         a.select_route(route);
         Ok(())
     })
+}
+
+/// Renames a user-made route; always allowed.
+#[tauri::command]
+fn rename_route(app: Shared, route_id: String, name: String) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        a.store.rename_route(&route_id, &name)?;
+        a.save();
+        Ok(())
+    })
+}
+
+/// Replaces a user-made route's camps while nothing uses it.
+#[tauri::command]
+fn reorder_route(app: Shared, route_id: String, camps: Vec<Camp>) -> Result<Snapshot, String> {
+    with_app(&app, |a| a.reorder_route(&route_id, camps))
+}
+
+/// Deletes a user-made route, with its trials when `with_trials`. A route
+/// with a reference stays. Recordings are never touched.
+#[tauri::command]
+fn delete_route(app: Shared, route_id: String, with_trials: bool) -> Result<Snapshot, String> {
+    with_app(&app, |a| a.delete_route(&route_id, with_trials))
 }
 
 #[tauri::command]
@@ -652,6 +718,9 @@ pub fn run() {
             set_recording,
             select_route,
             save_route,
+            rename_route,
+            reorder_route,
+            delete_route,
             select_reference,
             save_reference,
             reference_from_trial,
@@ -881,6 +950,40 @@ mod tests {
         let snapshot = app.snapshot();
         assert!(!snapshot.connected);
         assert_eq!(snapshot.other_mode, None);
+    }
+
+    #[test]
+    fn the_selected_and_running_routes_stay() {
+        use model::Camp::*;
+        let mut app = app("route-edit");
+        let mine = Route {
+            id: "mine".into(),
+            name: "mine".into(),
+            camps: vec![Blue, Gromp],
+            builtin: false,
+        };
+        app.store.routes.push(mine.clone());
+        app.select_route(mine.clone());
+        // A trial starts running on it.
+        app.observe(practice(one_kill()[0]), 1, 0);
+        assert!(app.reorder_route("mine", vec![Gromp, Blue]).is_err());
+        assert!(app.delete_route("mine", true).is_err());
+        assert_eq!(app.store.route("mine"), Some(mine.clone()));
+        assert_eq!(app.snapshot().route_uses[0].route_id, "mine");
+
+        // Selected but with no trial running, its camps can change.
+        app.observe(Err("gone".into()), 1, 0);
+        for _ in 0..DISCONNECT_AFTER {
+            app.observe(Err("gone".into()), 1, 0);
+        }
+        app.reorder_route("mine", vec![Gromp, Blue]).unwrap();
+        assert_eq!(app.snapshot().route.camps, [Gromp, Blue]);
+        assert!(app.delete_route("mine", true).is_err());
+
+        app.select_route(app.store.route("blue-6").unwrap());
+        app.delete_route("mine", true).unwrap();
+        assert!(app.snapshot().route_uses.is_empty());
+        assert!(Store::load(&app.path).routes.is_empty());
     }
 
     #[test]

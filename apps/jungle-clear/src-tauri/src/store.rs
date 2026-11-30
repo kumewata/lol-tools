@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::capture::RecordSettings;
 use crate::model::{
-    Reference, Route, Trial, TrialStatus, builtin_routes, manual_sources, parse_champion,
+    Camp, Reference, Route, Trial, TrialStatus, builtin_routes, manual_sources, parse_champion,
     parse_reference_times, parse_reference_video,
 };
 use crate::stats::StatsFilter;
@@ -33,6 +33,34 @@ impl Default for Settings {
             record_trials: true,
             recording: RecordSettings::default(),
         }
+    }
+}
+
+/// What uses a route (`Store::route_use`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RouteUse {
+    pub route_id: String,
+    pub trials: usize,
+    /// Names of the references on the route.
+    pub references: Vec<String>,
+}
+
+impl RouteUse {
+    pub fn is_empty(&self) -> bool {
+        self.trials == 0 && self.references.is_empty()
+    }
+
+    /// "試行 3 件、お手本「A」" for the messages.
+    pub fn describe(&self) -> String {
+        let mut parts = Vec::new();
+        if self.trials > 0 {
+            parts.push(format!("試行 {} 件", self.trials));
+        }
+        if !self.references.is_empty() {
+            let names: String = self.references.iter().map(|n| format!("「{n}」")).collect();
+            parts.push(format!("お手本{names}"));
+        }
+        parts.join("、")
     }
 }
 
@@ -220,6 +248,87 @@ impl Store {
             .filter(|r| r.id != trial.route_id && trial.fits_route(r.camps.len()).is_ok())
             .map(|r| r.id)
             .collect()
+    }
+
+    /// What uses route `id`: its trials and the references timed on it.
+    pub fn route_use(&self, id: &str) -> RouteUse {
+        RouteUse {
+            route_id: id.to_string(),
+            trials: self.trials.iter().filter(|t| t.route_id == id).count(),
+            references: self
+                .references
+                .iter()
+                .filter(|r| r.route_id == id)
+                .map(|r| r.name.clone())
+                .collect(),
+        }
+    }
+
+    /// The index of a user-made route. Built-in presets cannot be changed.
+    fn custom_route_index(&self, id: &str) -> Result<usize, String> {
+        if builtin_routes().iter().any(|r| r.id == id) {
+            return Err("組み込みのルートは変えられません".into());
+        }
+        self.routes
+            .iter()
+            .position(|r| r.id == id)
+            .ok_or_else(|| "ルートが見つかりません".into())
+    }
+
+    /// Renames a user-made route. Trials and references keep it by id, so
+    /// this is always allowed.
+    pub fn rename_route(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let index = self.custom_route_index(id)?;
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("ルート名を入れてください".into());
+        }
+        self.routes[index].name = name.to_string();
+        Ok(())
+    }
+
+    /// Replaces a user-made route's camps. Trials and references keep kills,
+    /// hits and marks by camp index, so a route anything uses keeps its camps.
+    pub fn reorder_route(&mut self, id: &str, camps: Vec<Camp>) -> Result<(), String> {
+        let index = self.custom_route_index(id)?;
+        if camps.is_empty() {
+            return Err("キャンプを 1 つ以上入れてください".into());
+        }
+        let used = self.route_use(id);
+        if !used.is_empty() {
+            return Err(format!(
+                "{}が使っているので、キャンプの順番を直せません。名前だけなら変えられます",
+                used.describe()
+            ));
+        }
+        self.routes[index].camps = camps;
+        Ok(())
+    }
+
+    /// Deletes a user-made route. Its trials go with it only when
+    /// `with_trials` is set; a reference on it always stops the delete, since
+    /// references are typed in by hand. Recordings are never touched.
+    pub fn delete_route(&mut self, id: &str, with_trials: bool) -> Result<(), String> {
+        let index = self.custom_route_index(id)?;
+        let used = self.route_use(id);
+        if !used.references.is_empty() {
+            return Err(format!(
+                "{}が使っているので消せません。お手本を先に消すか、別のルートで作り直してください",
+                RouteUse { trials: 0, ..used }.describe()
+            ));
+        }
+        if used.trials > 0 && !with_trials {
+            return Err(format!(
+                "{}が使っているので消せません。試行を別のルートへ移すか、試行ごと消してください",
+                used.describe()
+            ));
+        }
+        self.trials.retain(|t| t.route_id != id);
+        self.routes.remove(index);
+        if self.selected_route.as_deref() == Some(id) {
+            self.selected_route = None;
+        }
+        Ok(())
     }
 
     /// Inserts or replaces a trial by id. Returns whether anything changed.
@@ -722,6 +831,156 @@ mod tests {
         assert_eq!(loaded.trials.len(), 1);
         assert_eq!(loaded.trials[0].route_id, "blue-6");
         assert_eq!(loaded.trials[0].fight_starts(), [None, Some(61.0)]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn reference_without_starts() -> Reference {
+        store_with_reference().references.remove(0)
+    }
+
+    /// A user-made route "mine" with two trials on it and one elsewhere.
+    fn store_with_custom_route() -> Store {
+        use Camp::*;
+        let on = |id: u64, route: &str| Trial {
+            route_id: route.into(),
+            ..trial(id, TrialStatus::Aborted)
+        };
+        Store {
+            routes: vec![
+                custom_route("mine", vec![Blue, Gromp, Wolves]),
+                custom_route("other", vec![Red, Krugs]),
+            ],
+            trials: vec![on(1, "mine"), on(2, "red-6"), on(3, "mine")],
+            ..Store::default()
+        }
+    }
+
+    #[test]
+    fn a_route_can_always_be_renamed() {
+        let mut store = store_with_custom_route();
+        store.references.push(Reference {
+            route_id: "mine".into(),
+            ..reference_without_starts()
+        });
+        store.rename_route("mine", "  青始動 3  ").unwrap();
+        let route = store.route("mine").unwrap();
+        assert_eq!(route.name, "青始動 3");
+        assert_eq!(route.camps.len(), 3);
+        assert_eq!(store.trials.len(), 3);
+        assert_eq!(
+            store.rename_route("mine", " "),
+            Err("ルート名を入れてください".into())
+        );
+        assert_eq!(
+            store.rename_route("red-6", "x"),
+            Err("組み込みのルートは変えられません".into())
+        );
+        assert_eq!(
+            store.rename_route("gone", "x"),
+            Err("ルートが見つかりません".into())
+        );
+    }
+
+    #[test]
+    fn a_used_route_keeps_its_camps() {
+        use Camp::*;
+        let mut store = store_with_custom_route();
+        let before = store.clone();
+        assert_eq!(
+            store.reorder_route("mine", vec![Gromp, Blue]),
+            Err(
+                "試行 2 件が使っているので、キャンプの順番を直せません。名前だけなら変えられます"
+                    .into()
+            )
+        );
+        assert!(store.reorder_route("blue-6", vec![Gromp]).is_err());
+        store.references.push(Reference {
+            route_id: "other".into(),
+            name: "プロ".into(),
+            ..reference_without_starts()
+        });
+        assert_eq!(
+            store.reorder_route("other", vec![Krugs, Red]),
+            Err("お手本「プロ」が使っているので、キャンプの順番を直せません。名前だけなら変えられます".into())
+        );
+        store.references.clear();
+        assert_eq!(store, before);
+
+        assert!(store.reorder_route("other", vec![]).is_err());
+        store
+            .reorder_route("other", vec![Krugs, Red, Raptors])
+            .unwrap();
+        assert_eq!(store.route("other").unwrap().camps, [Krugs, Red, Raptors]);
+    }
+
+    #[test]
+    fn deleting_a_route_with_trials_needs_them_gone_too() {
+        let mut store = store_with_custom_route();
+        store.selected_route = Some("mine".into());
+        let before = store.clone();
+        assert_eq!(
+            store.delete_route("mine", false),
+            Err("試行 2 件が使っているので消せません。試行を別のルートへ移すか、試行ごと消してください".into())
+        );
+        assert_eq!(store, before);
+        store.delete_route("mine", true).unwrap();
+        assert!(store.route("mine").is_none());
+        let left: Vec<_> = store.trials.iter().map(|t| t.id).collect();
+        assert_eq!(left, [2]);
+        assert_eq!(store.selected_route, None);
+        // An unused route goes without asking for its trials.
+        store.delete_route("other", false).unwrap();
+        assert!(store.routes.is_empty());
+        assert!(store.delete_route("red-6", true).is_err());
+    }
+
+    #[test]
+    fn a_route_with_a_reference_is_never_deleted() {
+        let mut store = store_with_custom_route();
+        store.references.push(Reference {
+            route_id: "mine".into(),
+            name: "プロ".into(),
+            ..reference_without_starts()
+        });
+        let before = store.clone();
+        assert_eq!(
+            store.delete_route("mine", true),
+            Err("お手本「プロ」が使っているので消せません。お手本を先に消すか、別のルートで作り直してください".into())
+        );
+        assert_eq!(store, before);
+        assert_eq!(
+            store.route_use("mine").describe(),
+            "試行 2 件、お手本「プロ」"
+        );
+    }
+
+    #[test]
+    fn old_store_routes_can_be_edited_and_saved() {
+        use Camp::*;
+        let dir = std::env::temp_dir().join(format!("jungle-clear-route-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.json");
+        // Saved before `builtin` was stored.
+        fs::write(
+            &path,
+            r#"{"routes":[{"id":"custom-1","name":"a","camps":["blue","gromp"]},
+                {"id":"custom-2","name":"b","camps":["red"]}],
+                "trials":[{"id":1,"route_id":"custom-2","started_at":0.0,"kills":[60.0],"status":"aborted"}],
+                "selected_route":"custom-1"}"#,
+        )
+        .unwrap();
+        let mut store = Store::load(&path);
+        store.rename_route("custom-1", "青").unwrap();
+        store.reorder_route("custom-1", vec![Gromp, Blue]).unwrap();
+        assert!(store.reorder_route("custom-2", vec![Krugs]).is_err());
+        store.delete_route("custom-2", true).unwrap();
+        store.save(&path).unwrap();
+        let loaded = Store::load(&path);
+        assert_eq!(loaded, store);
+        assert_eq!(loaded.routes.len(), 1);
+        assert_eq!(loaded.routes[0].name, "青");
+        assert_eq!(loaded.routes[0].camps, [Gromp, Blue]);
+        assert!(loaded.trials.is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 
