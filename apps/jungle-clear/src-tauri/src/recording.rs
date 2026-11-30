@@ -1,4 +1,4 @@
-//! Reads the recordings this app saves under `<Videos>/Jungle Clear/<id>/`
+//! Reads the recordings this app saves under `<Videos>/Jungle Lap/<id>/`
 //! (written by `capture`). Anything unreadable is skipped: a trial without a
 //! readable recording simply has no recording.
 //!
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 /// Folder name under the user's video directory.
-pub const ROOT_DIR_NAME: &str = "Jungle Clear";
+pub const ROOT_DIR_NAME: &str = "Jungle Lap";
 
 /// How far (game seconds) outside the synced range a time may be extrapolated.
 const EXTRAPOLATE: f64 = 5.0;

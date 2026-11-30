@@ -10,6 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
 use crate::compare::{Breakdown, Loss, SplitRow, biggest_loss, breakdown, trial_rows};
+use crate::migrate;
 use crate::model::{Camp, MarkKind, Reference, Route, Trial, TrialStatus};
 use crate::recording::{self, Recording};
 
@@ -230,13 +231,14 @@ pub struct ReviewState {
     seen: u64,
 }
 
-/// `<Videos>/Jungle Clear`, where recordings are made and read.
+/// `<Videos>/Jungle Lap`, where recordings are made and read. The first call
+/// moves the folder the app used as Jungle Clear there.
 pub fn recordings_dir(handle: &AppHandle) -> Option<PathBuf> {
     handle
         .path()
         .video_dir()
         .ok()
-        .map(|d| d.join(recording::ROOT_DIR_NAME))
+        .map(|d| migrate::recordings_root(&d, recording::ROOT_DIR_NAME))
 }
 
 /// Whether `id` can only name a folder directly under the recordings folder.

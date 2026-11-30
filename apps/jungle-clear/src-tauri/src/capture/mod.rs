@@ -1,4 +1,4 @@
-//! Records the game window to `<Videos>/Jungle Clear/<id>/` while the Live
+//! Records the game window to `<Videos>/Jungle Lap/<id>/` while the Live
 //! Client Data API answers, and writes the files `recording.rs` reads back:
 //! `video.mp4` (fragmented, so a crash leaves it playable), `recording.json`
 //! and `timeline.json`.
@@ -39,6 +39,7 @@ const FLUSH_EVERY: i64 = 2 * TICKS_PER_SEC;
 /// Free space a recording needs to start.
 const MIN_FREE_BYTES: u64 = 1 << 30;
 /// Marks a `recording.json` as written by this app, so only those are deleted.
+/// Kept from the name Jungle Clear so recordings made before the rename count.
 const SOURCE: &str = "jungle-clear";
 
 /// How the game is recorded. Kept in the data file's `settings.recording`.
@@ -385,7 +386,7 @@ impl Active {
 
 /// Starts and stops recordings as the game comes and goes.
 pub struct Recorder {
-    /// `<Videos>/Jungle Clear`, `None` when there is no video folder.
+    /// `<Videos>/Jungle Lap`, `None` when there is no video folder.
     root: Option<PathBuf>,
     active: Option<Active>,
     /// When to look for the game window next.
