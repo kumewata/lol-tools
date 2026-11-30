@@ -406,8 +406,13 @@ function setReordering(route: Route | null) {
 
 function renderRoutes(s: Snapshot) {
   const state = { selected: s.route.id, running: s.current?.route_id ?? null };
+  // The browser rewrites attributes, so compare what was set, not innerHTML.
   const html = routeListHtml(s.routes, s.route_uses, state);
-  if ($("route-list").innerHTML !== html) $("route-list").innerHTML = html;
+  const list = $("route-list");
+  if (list.dataset.key !== html) {
+    list.innerHTML = html;
+    list.dataset.key = html;
+  }
   // The route went away or became used: the reorder cannot be saved.
   const reordering = s.routes.find((r) => r.id === reorderingId);
   if (reorderingId !== null && (!reordering || routeLocks(reordering, s.route_uses.find((u) => u.route_id === reorderingId), state).reorder)) {
