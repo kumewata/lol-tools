@@ -76,6 +76,10 @@ type Snapshot = {
   history: TrialView[];
   stats_filter: StatsFilter;
   stats: Stats;
+  /** Whether practice-tool games make trials (and recordings) at all. */
+  record_trials: boolean;
+  /** Trials were turned on mid-trial: the next reset starts the first recorded one. */
+  awaiting_reset: boolean;
   recording: RecordStatus;
 };
 /** Recording of the game window, as `RecordStatus` in src-tauri/src/capture/mod.rs. */
@@ -183,16 +187,31 @@ function ownVideo(t: TrialView) {
 function render(s: Snapshot) {
   latest = s;
   const otherMode = s.other_mode !== null;
-  $("status").textContent = otherMode ? "練習ツール以外" : s.connected ? "接続中" : "ゲーム待ち";
-  $("status").classList.toggle("connected", s.connected && !otherMode);
+  const practice = s.connected && !otherMode;
+  const trialsOff = !s.record_trials;
+  $("status").textContent = otherMode
+    ? "練習ツール以外"
+    : s.connected
+      ? trialsOff
+        ? "接続中・記録オフ"
+        : "接続中"
+      : "ゲーム待ち";
+  $("status").classList.toggle("connected", practice && !trialsOff);
   $("status").classList.toggle("other-mode", otherMode);
+  $("status").classList.toggle("trials-off", practice && trialsOff);
   const notice = $("mode-notice");
-  notice.hidden = !otherMode;
   notice.textContent = otherMode
     ? `練習ツール以外のモード（${s.other_mode || "不明"}）なので記録していません。記録は練習ツールのときだけ行います。`
-    : "";
+    : practice && trialsOff
+      ? "記録オフ：練習ツールに接続していますが、試行を保存せず、録画もしません。記録するときは上部の「記録」に印を付けてください（次のリセットから記録します）。"
+      : "";
+  notice.hidden = notice.textContent === "";
+  notice.classList.toggle("trials-off", !otherMode && practice && trialsOff);
   $("clock").textContent = clock(s.trial_time);
-  renderRecording(s.recording);
+  $<HTMLInputElement>("trials-enabled").checked = s.record_trials;
+  renderRecording(s.recording, s.record_trials);
+  $<HTMLButtonElement>("split").disabled = s.current === null;
+  $<HTMLButtonElement>("undo").disabled = s.current === null;
 
   setOptions($("route"), s.routes.map((r) => [r.id, r.name]), s.route.id);
   setOptions(
@@ -209,8 +228,15 @@ function render(s: Snapshot) {
   const current = s.current;
   $("trial-title").innerHTML = current
     ? `現在の試行（${STATUS_LABELS[current.status]}、${keptKills(current)}/${s.route.camps.length}） ${deltaSummary(current.rows)}`
-    : "現在の試行";
-  $("current").innerHTML = splitTable(
+    : trialsOff
+      ? "現在の試行（記録オフ）"
+      : "現在の試行";
+  const paused = trialsOff
+    ? "記録オフ：試行は保存しない。録画もしない。"
+    : s.awaiting_reset
+      ? "記録オン：次のリセットから記録する。いまの試行は記録を始める前に始まったので、保存しない。"
+      : null;
+  $("current").innerHTML = paused ? `<p class="trials-paused">${paused}</p>` : splitTable(
     current?.rows ??
       s.route.camps.map((camp) => ({
         camp,
@@ -304,17 +330,24 @@ function renderStats(s: Snapshot) {
   if ($("champion-names").innerHTML !== names) $("champion-names").innerHTML = names;
 }
 
-/** The header's recording switch and what the recorder is doing. */
-function renderRecording(r: RecordStatus) {
+/**
+ * The header's recording switch and what the recorder is doing. Without
+ * trials nothing is recorded, so the switch is greyed out but keeps its value.
+ */
+function renderRecording(r: RecordStatus, trials: boolean) {
   const toggle = $<HTMLInputElement>("record-enabled");
   toggle.checked = r.enabled;
-  toggle.disabled = !r.supported;
+  toggle.disabled = !r.supported || !trials;
+  $("record-label").classList.toggle("disabled", !trials);
+  $("record-label").title = trials
+    ? "ゲームの画面を録画する（Windows のみ）"
+    : "記録オフのあいだは録画しない。「記録」に印を付けると使える";
   const status = $("record-status");
   const text = !r.supported
     ? "録画は Windows のみ"
     : r.recording
       ? "録画中"
-      : r.enabled && r.error
+      : r.enabled && trials && r.error
         ? "録画できない"
         : "";
   status.textContent = text;
@@ -413,6 +446,9 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   $("route").addEventListener("change", (e) =>
     call("select_route", { routeId: (e.target as HTMLSelectElement).value }),
+  );
+  $("trials-enabled").addEventListener("change", (e) =>
+    call("set_record_trials", { enabled: (e.target as HTMLInputElement).checked }),
   );
   $("record-enabled").addEventListener("change", (e) =>
     call("set_recording", { enabled: (e.target as HTMLInputElement).checked }),

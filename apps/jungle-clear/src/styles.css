@@ -93,6 +93,31 @@ header {
   display: none;
 }
 
+/* Trials are off in the practice tool: hard to miss, so practice is not lost. */
+.status.trials-off,
+.mode-notice.trials-off {
+  background: var(--slower);
+  color: var(--panel);
+}
+
+.mode-notice.trials-off {
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+
+.trials-paused {
+  padding: 16px;
+  border: 2px dashed var(--slower);
+  border-radius: 6px;
+  color: var(--slower);
+  font-weight: 600;
+  text-align: center;
+}
+
+label.disabled {
+  color: var(--muted);
+}
+
 /* The Riot boilerplate, which must stay readily visible to players. */
 footer.legal {
   padding: 12px 16px 16px;
