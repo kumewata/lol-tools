@@ -719,18 +719,10 @@ mod tests {
         assert!(!snapshot.connected);
         assert_eq!(snapshot.other_mode, None);
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use model::TrialStatus;
-    use tracker::Sample;
 
     #[test]
     fn the_running_trial_can_be_neither_deleted_nor_moved() {
-        let dir = std::env::temp_dir().join(format!("jungle-clear-app-{}", std::process::id()));
-        let mut app = App::new(dir.join("store.json"));
+        let mut app = app("delete-move");
         app.tracker.feed(Sample {
             game_time: 0.0,
             gold: 500.0,
@@ -743,7 +735,7 @@ mod tests {
             id: running.id + 1,
             kills: vec![80.0],
             hits: vec![None],
-            status: TrialStatus::Aborted,
+            status: model::TrialStatus::Aborted,
             ..running.clone()
         };
         app.store.trials = vec![running.clone(), finished.clone()];
@@ -757,6 +749,5 @@ mod tests {
         assert_eq!(app.store.trials, [running]);
         // Both changes were saved.
         assert_eq!(Store::load(&app.path).trials.len(), 1);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }
