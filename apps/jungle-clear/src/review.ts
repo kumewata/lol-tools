@@ -376,6 +376,22 @@ window.addEventListener("DOMContentLoaded", () => {
   void loadTrials();
   window.addEventListener("review-trial", (e) => void openFromHistory((e as CustomEvent<ReviewRequest>).detail));
   void listen<{ references: unknown; reference_id: string | null }>("snapshot", (e) => onSnapshot(e.payload));
+  // A trial was deleted or moved from the trial history (src/trialedit.ts).
+  window.addEventListener("trials-changed", async (e) => {
+    const { trialId, deleted } = (e as CustomEvent<{ trialId: number; deleted: boolean }>).detail;
+    await loadTrials();
+    if (view?.trial_id !== trialId) return;
+    if (!deleted) return void open(trialId);
+    view = null;
+    loadedVideo = null;
+    const video = $<HTMLVideoElement>("review-video");
+    video.removeAttribute("src");
+    video.load();
+    video.hidden = true;
+    for (const id of ["review-rows", "review-info", "review-nearby"]) $(id).innerHTML = "";
+    renderSpan();
+    showNote("見直していた試行を消した");
+  });
   $("review-refresh").addEventListener("click", async () => {
     await loadTrials();
     if (view) await open(view.trial_id, true);

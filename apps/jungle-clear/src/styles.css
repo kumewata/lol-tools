@@ -687,6 +687,31 @@ dialog.guide ol {
   white-space: nowrap;
 }
 
+/* Asks before a trial is deleted or moved to another route. */
+dialog.trial-dialog {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  padding: 16px 20px;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  line-height: 1.6;
+}
+
+dialog.trial-dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+dialog.trial-dialog h2 {
+  margin: 0 0 8px;
+}
+
+dialog.trial-dialog .renames {
+  margin: 8px 0;
+  padding-left: 1.4em;
+}
+
 /* The reference form's video for entering times by key. */
 .capture {
   flex-basis: 100%;

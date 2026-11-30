@@ -170,6 +170,44 @@ impl Store {
         Ok(())
     }
 
+    /// Removes a trial. References made from it keep their own copy of its
+    /// times, and its recording is never touched.
+    pub fn delete_trial(&mut self, id: u64) -> Result<(), String> {
+        let index = self
+            .trials
+            .iter()
+            .position(|t| t.id == id)
+            .ok_or("試行が見つかりません")?;
+        self.trials.remove(index);
+        Ok(())
+    }
+
+    /// Files a trial under another route (see `Trial::fits_route`).
+    pub fn reroute_trial(&mut self, id: u64, route_id: &str) -> Result<(), String> {
+        let camps = self
+            .route(route_id)
+            .ok_or("ルートが見つかりません")?
+            .camps
+            .len();
+        let trial = self
+            .trials
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or("試行が見つかりません")?;
+        trial.fits_route(camps)?;
+        trial.route_id = route_id.to_string();
+        Ok(())
+    }
+
+    /// Ids of the routes other than its own that `trial` can be filed under.
+    pub fn routes_for(&self, trial: &Trial) -> Vec<String> {
+        self.all_routes()
+            .into_iter()
+            .filter(|r| r.id != trial.route_id && trial.fits_route(r.camps.len()).is_ok())
+            .map(|r| r.id)
+            .collect()
+    }
+
     /// Inserts or replaces a trial by id. Returns whether anything changed.
     pub fn upsert_trial(&mut self, trial: Trial) -> bool {
         match self.trials.iter_mut().find(|t| t.id == trial.id) {
@@ -189,7 +227,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Mark, MarkKind, StartSource};
+    use crate::model::{Camp, Mark, MarkKind, StartSource};
 
     fn trial(id: u64, status: TrialStatus) -> Trial {
         Trial {
@@ -480,6 +518,179 @@ mod tests {
         let saved = fs::read_to_string(&path).unwrap();
         assert!(!saved.contains("video_offset"), "{saved}");
         assert_eq!(Store::load(&path), store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A blue-side full clear filed under red-6 by mistake, with hits and marks.
+    fn misfiled_full_clear() -> Trial {
+        Trial {
+            id: 7,
+            route_id: "red-6".into(),
+            started_at: 1000.0,
+            started_at_ms: Some(1_795_000_000_000),
+            kills: vec![1080.0, 1100.0, 1120.0, 1140.0, 1160.0, 1180.0],
+            hits: vec![Some(1056.0), None, Some(1102.0), None, None, None],
+            status: TrialStatus::Completed,
+            marks: vec![
+                Mark {
+                    kind: MarkKind::AttackStart,
+                    game_time: 1085.0,
+                    camp: Some(1),
+                },
+                Mark {
+                    kind: MarkKind::LeaveStart,
+                    game_time: 1119.0,
+                    camp: Some(2),
+                },
+            ],
+            recording: Some("rec".into()),
+            champion: Some("Talon".into()),
+        }
+    }
+
+    fn custom_route(id: &str, camps: Vec<Camp>) -> Route {
+        Route {
+            id: id.into(),
+            name: id.into(),
+            camps,
+            builtin: false,
+        }
+    }
+
+    #[test]
+    fn reroute_renames_camps_in_kill_order_and_moves_the_stats() {
+        use crate::compare::trial_rows;
+        use crate::stats::route_stats;
+        let mut store = Store {
+            trials: vec![misfiled_full_clear()],
+            ..Store::default()
+        };
+        let before = store.trials[0].clone();
+        store.reroute_trial(7, "blue-6").unwrap();
+        let trial = &store.trials[0];
+        assert_eq!(trial.route_id, "blue-6");
+        // Kills, hits, marks (by camp index) and the recording stay as they were.
+        assert_eq!(
+            Trial {
+                route_id: "red-6".into(),
+                ..trial.clone()
+            },
+            before
+        );
+        let blue = store.route("blue-6").unwrap();
+        let rows = trial_rows(&blue.camps, trial, None);
+        let camps: Vec<_> = rows.iter().map(|r| r.camp).collect();
+        assert_eq!(camps, blue.camps);
+        assert_eq!(rows[0].kill, Some(80.0));
+        // The attack start on the second kill is gromp's now.
+        assert_eq!(trial.fight_starts()[1], Some(1085.0));
+
+        let count = |route: &str| {
+            let camps = store.route(route).unwrap().camps;
+            route_stats(
+                route,
+                &camps,
+                &store.trials,
+                None,
+                &StatsFilter::default(),
+                0,
+            )
+            .trials
+        };
+        assert_eq!((count("red-6"), count("blue-6")), (0, 1));
+    }
+
+    #[test]
+    fn reroute_refuses_routes_that_would_drop_kills_marks_or_completion() {
+        use Camp::*;
+        let mut store = Store {
+            routes: vec![
+                custom_route("five", vec![Blue, Gromp, Wolves, Raptors, Red]),
+                custom_route(
+                    "seven",
+                    vec![Blue, Gromp, Wolves, Raptors, Red, Krugs, Scuttle],
+                ),
+                custom_route("two", vec![Blue, Gromp]),
+                custom_route("three", vec![Blue, Gromp, Wolves]),
+            ],
+            trials: vec![misfiled_full_clear()],
+            ..Store::default()
+        };
+        let before = store.clone();
+        // A completed trial needs as many camps as kills.
+        for route in ["five", "seven"] {
+            assert!(store.reroute_trial(7, route).is_err(), "{route}");
+        }
+        assert_eq!(
+            store.reroute_trial(8, "blue-6"),
+            Err("試行が見つかりません".into())
+        );
+        assert_eq!(
+            store.reroute_trial(7, "gone"),
+            Err("ルートが見つかりません".into())
+        );
+        assert_eq!(store, before);
+
+        // An aborted one fits any route with room for its kills and marks.
+        store.trials[0].status = TrialStatus::Aborted;
+        store.trials[0].kills.truncate(3);
+        store.trials[0].hits.truncate(3);
+        assert!(store.reroute_trial(7, "two").is_err());
+        store.trials[0].marks[1].camp = Some(3); // a mark on the 4th camp
+        assert!(store.reroute_trial(7, "three").is_err());
+        assert_eq!(
+            store.routes_for(&store.trials[0]),
+            ["blue-6", "five", "seven"]
+        );
+        store.reroute_trial(7, "five").unwrap();
+        assert_eq!(store.trials[0].route_id, "five");
+        assert_eq!(store.trials[0].status, TrialStatus::Aborted);
+    }
+
+    #[test]
+    fn deleting_a_trial_keeps_the_reference_made_from_it() {
+        let mut store = Store {
+            trials: vec![trial(1, TrialStatus::Completed), misfiled_full_clear()],
+            ..Store::default()
+        };
+        let reference = store.trials[1]
+            .to_reference("ref-7".into(), "n".into())
+            .unwrap();
+        store.references.push(reference.clone());
+        store.selected_reference = Some("ref-7".into());
+        store.delete_trial(7).unwrap();
+        assert_eq!(store.trials.len(), 1);
+        assert_eq!(store.trials[0].id, 1);
+        assert_eq!(store.references, [reference]);
+        assert_eq!(store.selected_reference.as_deref(), Some("ref-7"));
+        assert_eq!(store.delete_trial(7), Err("試行が見つかりません".into()));
+    }
+
+    #[test]
+    fn old_store_trials_can_be_rerouted_deleted_and_saved() {
+        let dir = std::env::temp_dir().join(format!("jungle-clear-edit-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.json");
+        // Saved before hits, marks' camps, wall-clock starts and champions.
+        fs::write(
+            &path,
+            r#"{"trials":[
+                {"id":1,"route_id":"red-6","started_at":0.0,"kills":[60.0,80.0],"status":"aborted",
+                 "marks":[{"kind":"attack_start","game_time":61.0}]},
+                {"id":2,"route_id":"red-6","started_at":0.0,"kills":[60.0],"status":"aborted"}]}"#,
+        )
+        .unwrap();
+        let mut store = Store::load(&path);
+        assert!(path.exists());
+        // The mark saved without a camp belongs to the second camp's segment.
+        store.reroute_trial(1, "blue-6").unwrap();
+        store.delete_trial(2).unwrap();
+        store.save(&path).unwrap();
+        let loaded = Store::load(&path);
+        assert_eq!(loaded, store);
+        assert_eq!(loaded.trials.len(), 1);
+        assert_eq!(loaded.trials[0].route_id, "blue-6");
+        assert_eq!(loaded.trials[0].fight_starts(), [None, Some(61.0)]);
         fs::remove_dir_all(dir).unwrap();
     }
 
