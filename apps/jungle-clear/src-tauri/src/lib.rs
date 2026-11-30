@@ -46,6 +46,9 @@ struct App {
     /// Minutes the window's clock is ahead of UTC, for where "today" begins.
     utc_offset_min: i32,
     recorder: Recorder,
+    /// The running trial began before trials were turned on, so it is
+    /// neither saved nor recorded: recording starts with the next reset.
+    skip: Option<u64>,
 }
 
 #[derive(Serialize, PartialEq)]
@@ -83,6 +86,11 @@ struct Snapshot {
     stats_filter: StatsFilter,
     /// The route's stats under `stats_filter`, against the selected reference.
     stats: Stats,
+    /// Whether practice-tool games make trials (`Settings::record_trials`).
+    record_trials: bool,
+    /// Trials were turned on during a trial, which is not recorded: the
+    /// next reset starts the first one that is.
+    awaiting_reset: bool,
     recording: RecordStatus,
 }
 
@@ -113,13 +121,25 @@ impl App {
             failures: 0,
             utc_offset_min: 0,
             recorder: Recorder::new(recordings),
+            skip: None,
         }
+    }
+
+    /// Whether trial `id` is saved: trials are on and it is not `skip`.
+    fn recorded(&self, id: u64) -> bool {
+        self.store.settings.record_trials && self.skip != Some(id)
+    }
+
+    /// The running trial, if it is being recorded. The tracker runs even
+    /// while trials are off, to see the reset that starts the next one.
+    fn tracked(&self) -> Option<&Trial> {
+        self.tracker.current().filter(|t| self.recorded(t.id))
     }
 
     /// Takes one poll's result, read at tick `read_at` (see `capture`). Only
     /// a practice tool game reaches the tracker and the recorder; any other
     /// mode closes the running trial, finishes the recording and records
-    /// nothing.
+    /// nothing. The screen is recorded only while a trial is (`tracked`).
     fn observe(&mut self, result: Result<live::Reading, String>, now_ms: u64, read_at: i64) {
         match result {
             Ok(live::Reading::Practice { sample, champion }) => {
@@ -127,18 +147,20 @@ impl App {
                 self.connected = true;
                 self.other_mode = None;
                 self.game_time = Some(sample.game_time);
-                let settings = self.store.settings.recording.clone();
-                let recording = self.recorder.sample(
-                    &settings,
-                    TimelineSample {
-                        tick: read_at,
-                        game_time: sample.game_time,
-                        gold: sample.gold,
-                        level: sample.level,
-                    },
-                    now_ms,
-                );
+                let timeline = TimelineSample {
+                    tick: read_at,
+                    game_time: sample.game_time,
+                    gold: sample.gold,
+                    level: sample.level,
+                };
                 let closed = self.tracker.feed(sample);
+                let recording = if self.tracked().is_some() {
+                    let settings = self.store.settings.recording.clone();
+                    self.recorder.sample(&settings, timeline, now_ms)
+                } else {
+                    self.recorder.stop();
+                    None
+                };
                 self.tracker.stamp_start(now_ms);
                 self.tracker.stamp_champion(champion.as_deref());
                 self.tracker.stamp_recording(recording.as_deref());
@@ -167,13 +189,15 @@ impl App {
         }
     }
 
-    /// Persists a trial the tracker closed plus the running one.
+    /// Persists a trial the tracker closed plus the running one, if they are
+    /// recorded.
     fn record(&mut self, closed: Option<Trial>) {
-        let running = self
-            .tracker
-            .current()
-            .filter(|t| !t.kills.is_empty())
-            .cloned();
+        let closed = closed.filter(|t| self.recorded(t.id));
+        let running = self.tracked().filter(|t| !t.kills.is_empty()).cloned();
+        // Once the skipped trial is over, it is not needed any more.
+        if self.tracker.current().map(|t| t.id) != self.skip {
+            self.skip = None;
+        }
         let changed = closed
             .into_iter()
             .chain(running)
@@ -181,6 +205,24 @@ impl App {
         if changed {
             self.save();
         }
+    }
+
+    /// Turns trials on or off and keeps it for the next run. Off, the running
+    /// trial ends there as aborted and the recording finishes; on, recording
+    /// waits for the next reset, since the running trial began without it.
+    fn set_record_trials(&mut self, enabled: bool) {
+        if enabled == self.store.settings.record_trials {
+            return;
+        }
+        if enabled {
+            self.skip = self.tracker.current().map(|t| t.id);
+        } else {
+            let closed = self.tracker.disconnect();
+            self.record(closed);
+            self.recorder.stop();
+        }
+        self.store.settings.record_trials = enabled;
+        self.save();
     }
 
     fn save(&self) {
@@ -237,7 +279,7 @@ impl App {
 
     fn snapshot(&self) -> Snapshot {
         let route = self.store.active_route();
-        let current = self.tracker.current();
+        let current = self.tracked();
         let history = self
             .store
             .trials
@@ -275,6 +317,10 @@ impl App {
             stats_filter: self.store.settings.stats.clone(),
             stats,
             route,
+            record_trials: self.store.settings.record_trials,
+            awaiting_reset: self.store.settings.record_trials
+                && self.skip.is_some()
+                && self.tracker.current().map(|t| t.id) == self.skip,
             recording: self.recorder.status(&self.store.settings.recording),
         }
     }
@@ -322,6 +368,15 @@ fn set_stats_filter(app: Shared, filter: StatsFilter) -> Result<Snapshot, String
     with_app(&app, |a| {
         a.store.settings.stats = filter;
         a.save();
+        Ok(())
+    })
+}
+
+/// Turns trials on or off (see `App::set_record_trials`).
+#[tauri::command]
+fn set_record_trials(app: Shared, enabled: bool) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        a.set_record_trials(enabled);
         Ok(())
     })
 }
@@ -523,11 +578,14 @@ fn reroute_trial(app: Shared, trial_id: u64, route_id: String) -> Result<Snapsho
     with_app(&app, |a| a.reroute_trial(trial_id, &route_id))
 }
 
+/// A trial that is not recorded has no splits to change.
 #[tauri::command]
 fn manual_split(app: Shared) -> Result<Snapshot, String> {
     with_app(&app, |a| {
-        a.tracker.manual_split();
-        a.record(None);
+        if a.tracked().is_some() {
+            a.tracker.manual_split();
+            a.record(None);
+        }
         Ok(())
     })
 }
@@ -535,8 +593,10 @@ fn manual_split(app: Shared) -> Result<Snapshot, String> {
 #[tauri::command]
 fn undo_split(app: Shared) -> Result<Snapshot, String> {
     with_app(&app, |a| {
-        a.tracker.undo();
-        a.record(None);
+        if a.tracked().is_some() {
+            a.tracker.undo();
+            a.record(None);
+        }
         Ok(())
     })
 }
@@ -588,6 +648,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             set_stats_filter,
+            set_record_trials,
             set_recording,
             select_route,
             save_route,
@@ -636,10 +697,16 @@ mod tests {
     /// A trial start, then one camp's gold well after every camp spawned,
     /// and quiet long enough for it to count as a kill.
     fn one_kill() -> Vec<Sample> {
+        one_kill_from(0.0)
+    }
+
+    /// `one_kill` from game time `t0`. After an earlier `one_kill`, its
+    /// first sample (the starting 500 gold) is a practice-tool reset.
+    fn one_kill_from(t0: f64) -> Vec<Sample> {
         let passive = tracker::DetectConfig::default().passive_gold_per_sec;
-        let at = |game_time: f64, extra: f64| Sample {
-            game_time,
-            gold: 500.0 + passive * game_time + extra,
+        let at = |since: f64, extra: f64| Sample {
+            game_time: t0 + since,
+            gold: 500.0 + passive * since + extra,
             level: 1,
             creep_score: 0,
             health: None,
@@ -650,6 +717,102 @@ mod tests {
             at(70.0, 100.0),
             at(73.0, 100.0),
         ]
+    }
+
+    #[test]
+    fn trials_off_save_nothing_and_stay_off() {
+        let mut app = app("trials-off");
+        app.set_record_trials(false);
+        for s in one_kill() {
+            app.observe(practice(s), 1, 0);
+        }
+        // Neither the buttons nor a reset make a trial.
+        app.tracker.manual_split();
+        app.record(None);
+        for s in one_kill_from(80.0) {
+            app.observe(practice(s), 1, 0);
+        }
+        assert!(app.store.trials.is_empty());
+        let snapshot = app.snapshot();
+        assert!(snapshot.connected);
+        assert!(!snapshot.record_trials);
+        assert!(!snapshot.awaiting_reset);
+        assert!(snapshot.current.is_none());
+        assert_eq!(snapshot.trial_time, None);
+        assert_eq!(snapshot.recording.recording, None);
+        assert!(!app.path.with_file_name("recordings").exists());
+        // Kept for the next run, still with no trial.
+        let saved = Store::load(&app.path);
+        assert!(!saved.settings.record_trials);
+        assert!(saved.trials.is_empty());
+    }
+
+    #[test]
+    fn turning_trials_off_aborts_the_running_one() {
+        let mut app = app("trials-off-mid");
+        for s in one_kill() {
+            app.observe(practice(s), 1, 0);
+        }
+        assert_eq!(app.store.trials[0].status, model::TrialStatus::InProgress);
+        app.set_record_trials(false);
+        assert_eq!(app.store.trials.len(), 1);
+        assert_eq!(app.store.trials[0].status, model::TrialStatus::Aborted);
+        assert_eq!(app.store.trials[0].kills.len(), 1);
+        // The rest of the game is not recorded.
+        for s in one_kill_from(80.0) {
+            app.observe(practice(s), 1, 0);
+        }
+        assert_eq!(app.store.trials.len(), 1);
+        assert_eq!(
+            Store::load(&app.path).trials[0].status,
+            model::TrialStatus::Aborted
+        );
+    }
+
+    #[test]
+    fn turning_trials_on_waits_for_the_next_reset() {
+        let mut app = app("trials-on-mid");
+        app.set_record_trials(false);
+        let first = one_kill();
+        app.observe(practice(first[0]), 1, 0);
+        app.set_record_trials(true);
+        for s in &first[1..] {
+            app.observe(practice(*s), 1, 0);
+        }
+        // The trial that began while off is neither saved nor shown.
+        assert!(app.store.trials.is_empty());
+        let snapshot = app.snapshot();
+        assert!(snapshot.record_trials);
+        assert!(snapshot.awaiting_reset);
+        assert!(snapshot.current.is_none());
+        app.tracker.manual_split();
+        app.record(None);
+        assert!(app.store.trials.is_empty());
+        // The reset starts the first recorded trial.
+        for s in one_kill_from(80.0) {
+            app.observe(practice(s), 1, 0);
+        }
+        assert_eq!(app.store.trials.len(), 1);
+        assert_eq!(app.store.trials[0].started_at, 80.0);
+        assert_eq!(app.store.trials[0].kills, [150.0]);
+        let snapshot = app.snapshot();
+        assert!(!snapshot.awaiting_reset);
+        assert_eq!(
+            snapshot.current.map(|c| c.trial.id),
+            Some(app.store.trials[0].id)
+        );
+    }
+
+    #[test]
+    fn trials_turned_on_between_games_start_with_the_game() {
+        let mut app = app("trials-on-idle");
+        app.set_record_trials(false);
+        app.set_record_trials(true);
+        for s in one_kill() {
+            app.observe(practice(s), 1, 0);
+        }
+        assert_eq!(app.store.trials.len(), 1);
+        assert!(!app.snapshot().awaiting_reset);
     }
 
     fn practice(sample: Sample) -> Result<Reading, String> {

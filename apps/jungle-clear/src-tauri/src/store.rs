@@ -12,14 +12,28 @@ use crate::model::{
 use crate::stats::StatsFilter;
 use crate::tracker::DetectConfig;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub detect: DetectConfig,
     /// What the stats count, as last chosen.
     pub stats: StatsFilter,
-    /// Whether and how the game is recorded.
+    /// Whether practice-tool games make trials at all. Off, nothing is saved
+    /// or recorded (for practice that is not a clear: combos, ganks).
+    pub record_trials: bool,
+    /// Whether and how the game is recorded, while trials are.
     pub recording: RecordSettings,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            detect: DetectConfig::default(),
+            stats: StatsFilter::default(),
+            record_trials: true,
+            recording: RecordSettings::default(),
+        }
+    }
 }
 
 /// Everything the app keeps between runs, stored as one JSON file.
@@ -308,6 +322,23 @@ mod tests {
             Store::load(&path).trials[0].started_at_ms,
             Some(1_795_919_100_000)
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn settings_saved_before_the_trial_switch_keep_recording_trials() {
+        let dir =
+            std::env::temp_dir().join(format!("jungle-clear-old-settings-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.json");
+        fs::write(&path, r#"{"settings":{"recording":{"enabled":false}}}"#).unwrap();
+        let mut store = Store::load(&path);
+        assert!(store.settings.record_trials);
+        assert!(!store.settings.recording.enabled);
+        // Turned off, it stays off on the next run.
+        store.settings.record_trials = false;
+        store.save(&path).unwrap();
+        assert!(!Store::load(&path).settings.record_trials);
         fs::remove_dir_all(dir).unwrap();
     }
 
