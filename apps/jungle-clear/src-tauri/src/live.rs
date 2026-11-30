@@ -17,8 +17,24 @@ pub fn client() -> reqwest::Client {
         .expect("TLS backend is available")
 }
 
-/// One poll: the sample the tracker reads and the champion being played.
-pub async fn fetch(client: &reqwest::Client) -> Result<(Sample, Option<String>), String> {
+/// `gameData.gameMode` of the practice tool, the only mode the app records.
+pub const PRACTICE_TOOL: &str = "PRACTICETOOL";
+
+/// What one poll found.
+#[derive(Debug, PartialEq)]
+pub enum Reading {
+    /// A practice tool game: the sample the tracker reads and the champion being played.
+    Practice {
+        sample: Sample,
+        champion: Option<String>,
+    },
+    /// Any other game. Nothing of it is read or recorded; the mode ("CLASSIC",
+    /// or "" when the payload has none) is only shown.
+    OtherMode(String),
+}
+
+/// One poll.
+pub async fn fetch(client: &reqwest::Client) -> Result<Reading, String> {
     let body: Value = client
         .get(ALL_GAME_DATA_URL)
         .send()
@@ -28,10 +44,26 @@ pub async fn fetch(client: &reqwest::Client) -> Result<(Sample, Option<String>),
         .json()
         .await
         .map_err(|e| e.to_string())?;
-    let sample = parse(&body).ok_or_else(|| {
+    read(&body)
+}
+
+/// Sorts a payload by game mode before reading anything else from it.
+/// The loading screen's error payload is an error, as before.
+pub fn read(data: &Value) -> Result<Reading, String> {
+    if data.get("errorCode").is_some() {
+        return Err("the game is not ready (allgamedata returned an error)".to_string());
+    }
+    match data["gameData"]["gameMode"].as_str() {
+        Some(PRACTICE_TOOL) => {}
+        mode => return Ok(Reading::OtherMode(mode.unwrap_or_default().to_string())),
+    }
+    let sample = parse(data).ok_or_else(|| {
         "allgamedata is missing gameTime, currentGold, level, or the active player".to_string()
     })?;
-    Ok((sample, champion(&body)))
+    Ok(Reading::Practice {
+        sample,
+        champion: champion(data),
+    })
 }
 
 /// The active player's entry in `allPlayers`, matched by Riot ID (or the
@@ -159,5 +191,47 @@ mod tests {
     #[test]
     fn loading_screen_payload_is_none() {
         assert_eq!(parse(&json!({"errorCode": "RESOURCE_NOT_FOUND"})), None);
+        assert!(read(&json!({"errorCode": "RESOURCE_NOT_FOUND"})).is_err());
+    }
+
+    fn game(mode: Option<&str>) -> Value {
+        let mut data = json!({
+            "activePlayer": {"riotId": "Me#JP1", "currentGold": 500.0, "level": 1},
+            "allPlayers": [{"riotId": "Me#JP1", "championName": "Talon",
+                            "scores": {"creepScore": 0}}],
+            "gameData": {"gameTime": 3.0}
+        });
+        if let Some(mode) = mode {
+            data["gameData"]["gameMode"] = json!(mode);
+        }
+        data
+    }
+
+    #[test]
+    fn practice_tool_is_read() {
+        let Ok(Reading::Practice { sample, champion }) = read(&game(Some("PRACTICETOOL"))) else {
+            panic!("practice tool is not read");
+        };
+        assert_eq!(sample.game_time, 3.0);
+        assert_eq!(champion.as_deref(), Some("Talon"));
+    }
+
+    #[test]
+    fn other_modes_are_not_read() {
+        for mode in ["CLASSIC", "ARAM", "TUTORIAL_MODULE_1", "practicetool"] {
+            assert_eq!(
+                read(&game(Some(mode))),
+                Ok(Reading::OtherMode(mode.to_string())),
+                "{mode}"
+            );
+        }
+        // A payload without a mode is not taken for the practice tool.
+        assert_eq!(read(&game(None)), Ok(Reading::OtherMode(String::new())));
+    }
+
+    #[test]
+    fn other_modes_are_skipped_even_when_unparseable() {
+        let data = json!({"gameData": {"gameMode": "CLASSIC"}});
+        assert_eq!(read(&data), Ok(Reading::OtherMode("CLASSIC".to_string())));
     }
 }

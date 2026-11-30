@@ -403,3 +403,8 @@ skills/                        # AI skill の実体
 - `.claude/skills` は Claude Code 互換の入口
 - `.codex/skills` は Codex 互換の入口
 - スキル更新時は `skills/` 配下を編集する
+
+## ライセンス
+
+MIT（[LICENSE](LICENSE)）。
+lol-tools は Riot Games が承認したものではない。
