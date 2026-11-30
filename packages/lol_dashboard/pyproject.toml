@@ -2,6 +2,7 @@
 name = "lol-dashboard"
 version = "0.1.0"
 description = "LoL growth trend dashboard using DuckDB + Evidence.dev"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=1.0",

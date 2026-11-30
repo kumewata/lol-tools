@@ -2,6 +2,7 @@
 name = "lol-review"
 version = "0.1.0"
 description = "LoL match review tool"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "click>=8.1",

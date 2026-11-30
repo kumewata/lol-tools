@@ -2,6 +2,7 @@
 name = "lol-practice"
 version = "0.1.0"
 description = "LoL dated practice plan generator and progress tracker"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=1.0",
