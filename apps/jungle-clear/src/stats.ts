@@ -93,7 +93,7 @@ export function countLine(stats: Stats, filter: StatsFilter): string {
 export function periodNote(filter: StatsFilter): string {
   if (typeof filter.period === "string") return "";
   const from = filter.include_aborted ? "完走と中断を合わせた試行" : "完走した試行";
-  return `直近 ${filter.period.last} 回は、${from}の新しい方から数える。`;
+  return `直近 ${filter.period.last} 回は、${from}の新しい方から数える。湧く前の撃破しかない試行（有効な撃破が 0 の試行）は数に入らない。`;
 }
 
 /** Overall time: the last camp's kill. */
