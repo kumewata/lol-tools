@@ -169,7 +169,8 @@ function tick() {
 
 function onKey(e: KeyboardEvent) {
   if (!isOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
+  // Typing in a field, or reading the guide over the form, is not entering times.
+  if (e.target instanceof Element && e.target.closest("input, select, textarea, dialog")) return;
   const camps = route();
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (PRESSES[key] && camps[0]) edit(press(readDraft(), PRESSES[key], now(), camps[0]));

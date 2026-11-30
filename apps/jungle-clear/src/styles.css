@@ -551,6 +551,101 @@ details.loss-check {
   font-weight: 600;
 }
 
+/* The guide: a modal over the whole app, opened from the header. */
+.guide-open {
+  margin-left: auto;
+}
+
+dialog.guide {
+  box-sizing: border-box;
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0 20px 20px;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  line-height: 1.6;
+}
+
+dialog.guide::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+.guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  padding: 14px 0 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.guide-head h2 {
+  margin: 0;
+}
+
+.guide-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 10px 0 0;
+}
+
+.guide-toc a {
+  color: var(--accent);
+}
+
+dialog.guide section {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  scroll-margin-top: 64px;
+}
+
+dialog.guide h3 {
+  margin: 24px 0 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+dialog.guide h4 {
+  font-size: 0.9rem;
+  margin: 12px 0 2px;
+}
+
+dialog.guide p,
+dialog.guide ul,
+dialog.guide ol {
+  margin: 4px 0;
+}
+
+dialog.guide ul,
+dialog.guide ol {
+  padding-left: 1.4em;
+}
+
+.guide-keys {
+  border-collapse: collapse;
+  margin: 4px 0;
+}
+
+.guide-keys th,
+.guide-keys td {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.guide-keys th {
+  font-weight: normal;
+  white-space: nowrap;
+}
+
 /* The reference form's video for entering times by key. */
 .capture {
   flex-basis: 100%;

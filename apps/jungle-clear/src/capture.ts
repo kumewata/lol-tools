@@ -68,11 +68,12 @@ export function press(d: Draft, key: Press, video: number, firstCamp: Camp): Edi
   return [{ slot: { field: key, index }, value: clock(t) }];
 }
 
-/** Empties every kill and fight start, keeping the video anchor. */
+/** Empties every kill, fight start and the video anchor, so S syncs afresh. */
 export function clearTimes(d: Draft): Edit[] {
   return [
     ...d.kills.map((_, index): Edit => ({ slot: { field: "kill", index }, value: "" })),
     ...d.starts.map((_, index): Edit => ({ slot: { field: "start", index }, value: "" })),
+    { slot: { field: "anchor" }, value: "" },
   ];
 }
 

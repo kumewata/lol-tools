@@ -103,10 +103,11 @@ test("undo restores exactly what each press changed, after a typed fix in betwee
   assert.deepEqual(d, empty(2));
 });
 
-test("clearing the times keeps the anchor and undoes as one step", () => {
+test("clearing the times empties the anchor too and undoes as one step", () => {
   const before = run(empty(2), [["sync", 100], ["kill", 120], ["start", 125]]);
+  assert.equal(before.anchor, "1:40.0");
   const r = apply(before, clearTimes(before));
-  assert.deepEqual(r.draft, { kills: ["", ""], starts: ["", ""], anchor: "1:40.0" });
+  assert.deepEqual(r.draft, empty(2));
   assert.deepEqual(apply(r.draft, r.undo).draft, before);
 });
 

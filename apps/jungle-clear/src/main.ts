@@ -310,6 +310,9 @@ function renderDraft() {
 
 window.addEventListener("DOMContentLoaded", async () => {
   installDetailToggle();
+  const guide = $<HTMLDialogElement>("guide");
+  $("guide-open").addEventListener("click", () => guide.showModal());
+  $("guide-close").addEventListener("click", () => guide.close());
   $("camp-buttons").innerHTML = (Object.keys(CAMP_LABELS) as Camp[])
     .map((camp) => `<button type="button" data-camp="${camp}">${CAMP_LABELS[camp]}</button>`)
     .join("");
