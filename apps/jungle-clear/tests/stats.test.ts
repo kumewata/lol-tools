@@ -36,6 +36,7 @@ const stats = (over: Partial<Stats> = {}): Stats => ({
   trials: 3,
   aborted: 0,
   early_kills: 0,
+  excluded: 0,
   rows: [camp(), camp({ camp: "gromp", segment: { count: 3, best: 18, mean: 21, sd: 2.5 } })],
   most_variable: 1,
   champions: ["Talon"],

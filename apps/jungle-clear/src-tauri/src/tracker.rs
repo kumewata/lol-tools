@@ -300,6 +300,7 @@ impl Tracker {
             marks: Vec::new(),
             recording: None,
             champion: None,
+            excluded: false,
         });
         self.next_id += 1;
     }

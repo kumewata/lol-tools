@@ -628,6 +628,157 @@ details.loss-check {
   font-weight: 600;
 }
 
+/* A trial left out of the stats and the trend: still listed, greyed out. */
+.excluded-badge,
+.trend-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.excluded-badge {
+  border: 1px dashed var(--muted);
+  color: var(--muted);
+}
+
+#history details.excluded > summary,
+.trend-table tr.excluded td {
+  color: var(--muted);
+}
+
+.trend-table tr.excluded td.clear {
+  text-decoration: line-through;
+}
+
+.trend-badge.best {
+  background: var(--faster);
+  color: var(--panel);
+}
+
+.trend-badge.latest {
+  background: var(--accent);
+  color: var(--panel);
+}
+
+/* The trend section: the numbers, the chart, then the tables. */
+.trend-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.trend-tile {
+  display: grid;
+  gap: 2px;
+  min-width: 9em;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.trend-tile strong {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-tile-label,
+.trend-tile-sub {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.trend-chart-box {
+  margin: 4px 0 0;
+}
+
+.trend-chart {
+  display: block;
+  max-width: 100%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-chart .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.trend-chart .tick {
+  fill: var(--muted);
+}
+
+.trend-chart .reference {
+  stroke: var(--ref);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.trend-chart .reference-label {
+  fill: var(--ref);
+}
+
+.trend-chart .line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+.trend-chart .point {
+  cursor: pointer;
+  outline: none;
+}
+
+.trend-chart .point circle {
+  fill: var(--panel);
+  stroke: var(--fg);
+  stroke-width: 1.5;
+}
+
+/* A larger transparent circle under each point makes it easy to hit. */
+.trend-chart .point circle.hit {
+  fill: transparent;
+  stroke: none;
+}
+
+.trend-chart .point.best circle:not(.hit) {
+  fill: var(--faster);
+  stroke: var(--faster);
+}
+
+.trend-chart .point.latest circle:not(.hit) {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.trend-chart .point:hover circle:not(.hit),
+.trend-chart .point:focus-visible circle:not(.hit) {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.trend-segments .count {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.trend-table td.text,
+.trend-table th.text {
+  text-align: left;
+}
+
+.trend-table td.clear {
+  font-weight: 600;
+}
+
+details.trend-trials {
+  margin-top: 12px;
+  border-bottom: none;
+}
+
 /* The guide: a modal over the whole app, opened from the header. */
 .guide-open {
   margin-left: auto;

@@ -527,6 +527,7 @@ mod tests {
             marks: Vec::new(),
             recording: None,
             champion: None,
+            excluded: false,
         };
         // Raptors attacked at 80, left at 95, red attacked at 96.5 (Shift+A
         // and a second A both put it on red), raptors died at 100.
@@ -584,6 +585,7 @@ mod tests {
             marks: Vec::new(),
             recording: None,
             champion: None,
+            excluded: false,
         };
         let rows = trial_rows(&[Blue, Gromp], &trial, None);
         assert!(

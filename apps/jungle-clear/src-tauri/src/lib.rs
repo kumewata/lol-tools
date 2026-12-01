@@ -8,6 +8,7 @@ mod review;
 mod stats;
 mod store;
 mod tracker;
+mod trend;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -26,6 +27,7 @@ use model::{
 use stats::{Stats, StatsFilter, local_day_start, route_stats};
 use store::{RouteUse, Store};
 use tracker::Tracker;
+use trend::{Trend, TrendFilter, route_trend};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// Consecutive failed polls (2 s) before the game counts as gone.
@@ -67,6 +69,26 @@ struct TrialView {
     movable_to: Vec<String>,
 }
 
+/// A reference the trend can compare with.
+#[derive(Serialize, PartialEq)]
+struct ReferenceChoice {
+    id: String,
+    name: String,
+    champion: Option<String>,
+}
+
+/// The trend of one route (`TrendFilter::route`, else the selected route).
+#[derive(Serialize, PartialEq)]
+struct TrendView {
+    route_id: String,
+    /// The references on the route.
+    references: Vec<ReferenceChoice>,
+    /// The one compared with (see `TrendFilter::reference`).
+    reference_id: Option<String>,
+    #[serde(flatten)]
+    trend: Trend,
+}
+
 /// Everything the window shows. Every command returns it and the poll loop emits it.
 #[derive(Serialize, PartialEq)]
 struct Snapshot {
@@ -88,6 +110,9 @@ struct Snapshot {
     stats_filter: StatsFilter,
     /// The route's stats under `stats_filter`, against the selected reference.
     stats: Stats,
+    trend_filter: TrendFilter,
+    /// The trend under `trend_filter`.
+    trend: TrendView,
     /// Whether practice-tool games make trials (`Settings::record_trials`).
     record_trials: bool,
     /// Trials were turned on during a trial, which is not recorded: the
@@ -272,6 +297,58 @@ impl App {
         Ok(())
     }
 
+    /// Leaves a finished trial out of the stats and the trend, or counts it
+    /// again. The running trial is saved again on every poll from the
+    /// tracker's copy, so the flag would not stick.
+    fn set_excluded(&mut self, trial_id: u64, excluded: bool) -> Result<(), String> {
+        if self.tracker.current().is_some_and(|t| t.id == trial_id) {
+            return Err("現在の試行は、リセットで区切られてから集計から外せます".into());
+        }
+        self.store.set_excluded(trial_id, excluded)?;
+        self.save();
+        Ok(())
+    }
+
+    fn trend(&self) -> TrendView {
+        let filter = &self.store.settings.trend;
+        let route = filter
+            .route
+            .as_deref()
+            .and_then(|id| self.store.route(id))
+            .unwrap_or_else(|| self.store.active_route());
+        let on_route: Vec<&Reference> = self
+            .store
+            .references
+            .iter()
+            .filter(|r| r.route_id == route.id)
+            .collect();
+        let reference = filter
+            .reference
+            .as_deref()
+            .and_then(|id| on_route.iter().find(|r| r.id == id).copied())
+            .or_else(|| self.store.active_reference(&route.id))
+            .or_else(|| on_route.first().copied());
+        TrendView {
+            trend: route_trend(
+                &route.id,
+                &route.camps,
+                &self.store.trials,
+                reference,
+                filter,
+            ),
+            route_id: route.id,
+            references: on_route
+                .iter()
+                .map(|r| ReferenceChoice {
+                    id: r.id.clone(),
+                    name: r.name.clone(),
+                    champion: r.champion.clone(),
+                })
+                .collect(),
+            reference_id: reference.map(|r| r.id.clone()),
+        }
+    }
+
     fn reroute_trial(&mut self, trial_id: u64, route_id: &str) -> Result<(), String> {
         self.not_running(trial_id)?;
         self.store.reroute_trial(trial_id, route_id)?;
@@ -359,6 +436,8 @@ impl App {
             history,
             stats_filter: self.store.settings.stats.clone(),
             stats,
+            trend_filter: self.store.settings.trend.clone(),
+            trend: self.trend(),
             route,
             record_trials: self.store.settings.record_trials,
             awaiting_reset: self.store.settings.record_trials
@@ -413,6 +492,26 @@ fn set_stats_filter(app: Shared, filter: StatsFilter) -> Result<Snapshot, String
         a.save();
         Ok(())
     })
+}
+
+/// Sets what the trend shows and keeps it for the next run.
+#[tauri::command]
+fn set_trend_filter(app: Shared, filter: TrendFilter) -> Result<Snapshot, String> {
+    with_app(&app, |a| {
+        if filter.n == 0 {
+            return Err("比べる回数は 1 以上にしてください".into());
+        }
+        a.store.settings.trend = filter;
+        a.save();
+        Ok(())
+    })
+}
+
+/// Leaves a finished trial out of the stats and the trend, or counts it
+/// again (see `App::set_excluded`). It stays in the history.
+#[tauri::command]
+fn set_trial_excluded(app: Shared, trial_id: u64, excluded: bool) -> Result<Snapshot, String> {
+    with_app(&app, |a| a.set_excluded(trial_id, excluded))
 }
 
 /// Turns trials on or off (see `App::set_record_trials`).
@@ -714,6 +813,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             set_stats_filter,
+            set_trend_filter,
+            set_trial_excluded,
             set_record_trials,
             set_recording,
             select_route,
@@ -984,6 +1085,41 @@ mod tests {
         app.delete_route("mine", true).unwrap();
         assert!(app.snapshot().route_uses.is_empty());
         assert!(Store::load(&app.path).routes.is_empty());
+    }
+
+    #[test]
+    fn finished_trials_can_be_excluded_and_the_trend_follows_its_route() {
+        let mut app = app("exclude");
+        app.tracker.feed(Sample {
+            game_time: 0.0,
+            gold: 500.0,
+            level: 1,
+            creep_score: 0,
+            health: None,
+        });
+        let running = app.tracker.current().unwrap().clone();
+        let finished = Trial {
+            id: running.id + 1,
+            route_id: "red-6".into(),
+            kills: vec![60.0, 80.0, 100.0, 120.0, 140.0, 160.0],
+            hits: vec![None; 6],
+            status: model::TrialStatus::Completed,
+            ..running.clone()
+        };
+        app.store.trials = vec![running.clone(), finished.clone()];
+        assert!(app.set_excluded(running.id, true).is_err());
+        assert_eq!(app.snapshot().trend.trend.counted, 1);
+        app.set_excluded(finished.id, true).unwrap();
+        let snapshot = app.snapshot();
+        assert_eq!(snapshot.trend.route_id, "red-6");
+        assert_eq!(snapshot.trend.trend.trials.len(), 1);
+        assert_eq!(snapshot.trend.trend.counted, 0);
+        assert_eq!(snapshot.stats.excluded, 1);
+        assert!(Store::load(&app.path).trials[1].excluded);
+        // Another route's trend, by the filter.
+        app.store.settings.trend.route = Some("blue-6".into());
+        assert_eq!(app.snapshot().trend.route_id, "blue-6");
+        assert!(app.snapshot().trend.trend.trials.is_empty());
     }
 
     #[test]

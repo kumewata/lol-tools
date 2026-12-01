@@ -11,6 +11,7 @@ use crate::model::{
 };
 use crate::stats::StatsFilter;
 use crate::tracker::DetectConfig;
+use crate::trend::TrendFilter;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,6 +19,8 @@ pub struct Settings {
     pub detect: DetectConfig,
     /// What the stats count, as last chosen.
     pub stats: StatsFilter,
+    /// What the trend shows, as last chosen.
+    pub trend: TrendFilter,
     /// Whether practice-tool games make trials at all. Off, nothing is saved
     /// or recorded (for practice that is not a clear: combos, ganks).
     pub record_trials: bool,
@@ -30,6 +33,7 @@ impl Default for Settings {
         Self {
             detect: DetectConfig::default(),
             stats: StatsFilter::default(),
+            trend: TrendFilter::default(),
             record_trials: true,
             recording: RecordSettings::default(),
         }
@@ -224,6 +228,17 @@ impl Store {
         Ok(())
     }
 
+    /// Leaves a trial out of the stats and the trend, or counts it again.
+    pub fn set_excluded(&mut self, id: u64, excluded: bool) -> Result<(), String> {
+        let trial = self
+            .trials
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or("試行が見つかりません")?;
+        trial.excluded = excluded;
+        Ok(())
+    }
+
     /// Files a trial under another route (see `Trial::fits_route`).
     pub fn reroute_trial(&mut self, id: u64, route_id: &str) -> Result<(), String> {
         let camps = self
@@ -368,6 +383,7 @@ mod tests {
             }],
             recording: Some("rec".into()),
             champion: None,
+            excluded: false,
         }
     }
 
@@ -431,6 +447,33 @@ mod tests {
             Store::load(&path).trials[0].started_at_ms,
             Some(1_795_919_100_000)
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn trials_saved_before_exclusion_are_counted_and_exclusion_is_kept() {
+        let dir =
+            std::env::temp_dir().join(format!("jungle-clear-old-excluded-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.json");
+        fs::write(
+            &path,
+            r#"{"trials":[{"id":1,"route_id":"blue-6","started_at":0.3,
+                "kills":[80.0],"hits":[null],"status":"completed","marks":[],"recording":null}],
+               "settings":{"stats":{"include_aborted":true}}}"#,
+        )
+        .unwrap();
+        let mut store = Store::load(&path);
+        assert!(!store.trials[0].excluded);
+        // Settings saved before the trend have its defaults.
+        assert_eq!(store.settings.trend, crate::trend::TrendFilter::default());
+        store.set_excluded(1, true).unwrap();
+        assert!(store.set_excluded(2, true).is_err());
+        store.save(&path).unwrap();
+        let mut store = Store::load(&path);
+        assert!(store.trials[0].excluded);
+        store.set_excluded(1, false).unwrap();
+        assert!(!store.trials[0].excluded);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -685,6 +728,7 @@ mod tests {
             ],
             recording: Some("rec".into()),
             champion: Some("Talon".into()),
+            excluded: false,
         }
     }
 

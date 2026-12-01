@@ -103,6 +103,9 @@ pub struct Stats {
     /// its camp spawned (shop gold read as a kill by older builds). They
     /// count only up to that kill.
     pub early_kills: usize,
+    /// Trials under the champion and period filters left out by hand
+    /// (`Trial::excluded`).
+    pub excluded: usize,
     pub rows: Vec<CampStats>,
     /// Row whose segment varies the most (largest `segment.sd`). The
     /// cumulative spread mostly grows camp by camp, so it would always name
@@ -121,7 +124,7 @@ pub fn local_day_start(now_ms: u64, utc_offset_min: i32) -> u64 {
     (local - local.rem_euclid(DAY_MS) - offset).max(0) as u64
 }
 
-fn champion_matches(filter: &ChampionFilter, champion: Option<&str>) -> bool {
+pub fn champion_matches(filter: &ChampionFilter, champion: Option<&str>) -> bool {
     match filter {
         ChampionFilter::All => true,
         ChampionFilter::Unknown => champion.is_none(),
@@ -157,6 +160,9 @@ pub fn route_stats(
             Period::All | Period::Last(_) => true,
         })
         .collect();
+    // Trials left out by hand count nowhere, not even in "last n".
+    let excluded = chosen.iter().filter(|t| t.excluded).count();
+    let chosen: Vec<&Trial> = chosen.into_iter().filter(|t| !t.excluded).collect();
     // A trial with a kill before its camp spawned counts only up to that kill:
     // as an aborted trial when it reached a camp before it, else not at all.
     let reached = |t: &Trial| t.spawned_kills(camps);
@@ -226,6 +232,7 @@ pub fn route_stats(
         trials: counted.len(),
         aborted: counted.iter().filter(|t| !completed(t)).count(),
         early_kills,
+        excluded,
         rows,
         most_variable,
         champions,
@@ -263,6 +270,7 @@ mod tests {
             marks: Vec::new(),
             recording: None,
             champion: champion.map(str::to_string),
+            excluded: false,
         }
     }
 
@@ -500,6 +508,41 @@ mod tests {
         let s = stats(&[other], &StatsFilter::default());
         assert_eq!(s.trials, 0);
         assert!(s.champions.is_empty());
+    }
+
+    #[test]
+    fn excluded_trials_count_nowhere_not_even_in_last_n() {
+        let mut botched = trial(3, &[90.0, 140.0, 170.0], None);
+        botched.excluded = true;
+        let trials = [
+            trial(1, &[78.0, 99.0, 121.0], None),
+            trial(2, &[80.0, 101.0, 124.0], None),
+            botched,
+        ];
+        let all = stats(&trials, &StatsFilter::default());
+        assert_eq!((all.trials, all.excluded), (2, 1));
+        assert_eq!(
+            all.rows[2].kill.map(|s| (s.count, s.best)),
+            Some((2, 121.0))
+        );
+        assert!(close(all.rows[2].kill.map(|s| s.mean), 122.5));
+        // The latest one is the excluded trial, so "last 1" is trial 2.
+        let last = stats(
+            &trials,
+            &StatsFilter {
+                period: Period::Last(1),
+                ..StatsFilter::default()
+            },
+        );
+        assert_eq!(last.trials, 1);
+        assert_eq!(last.rows[2].kill.map(|s| s.best), Some(124.0));
+        // An excluded trial keeps its champion in the filter's choices.
+        let mut talon = trial(4, &[78.0, 99.0, 121.0], Some("Talon"));
+        talon.excluded = true;
+        assert_eq!(
+            stats(&[talon], &StatsFilter::default()).champions,
+            ["Talon"]
+        );
     }
 
     #[test]
