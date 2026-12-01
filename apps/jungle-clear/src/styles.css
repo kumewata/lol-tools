@@ -176,8 +176,10 @@ header label {
   font-size: var(--text-lg);
   line-height: 24px;
   font-weight: 600;
+  /* ゲーム待ち: the grey fill says nothing is live; the words stay in the
+     text colour so they read as well as the other states (Kiba, dark). */
   background: var(--surface-sunken);
-  color: var(--text-muted);
+  color: var(--text);
 }
 
 .status.connected {
@@ -348,8 +350,11 @@ main > section {
   scroll-margin-top: 106px;
 }
 
+/* いま is the top of the page: a margin larger than its offset scrolls to the
+   very top, so the links row shows whole instead of peeking out under the
+   header (Kiba's Windows check of e77f444). */
 #group-now {
-  scroll-margin-top: 106px;
+  scroll-margin-top: 400px;
 }
 
 .page-group-name {
@@ -989,7 +994,20 @@ button.link {
   color: var(--text);
 }
 
-/* Which trial the menu is for, since it opens in the middle of the window.
+/* Open right under its "…" (CSS anchor positioning; WebView2 is current
+   Chromium). Without it, the popover's default: the middle of the window.
+   Near the bottom of the window it flips above. */
+@supports (anchor-name: --a) {
+  .row-menu:popover-open {
+    inset: auto;
+    top: anchor(bottom);
+    right: anchor(right);
+    margin: 4px 0;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+/* Which trial the menu is for, in case it opens away from its row.
    In the line (above 800px) the summary already says it. */
 .row-menu-title {
   color: var(--text-muted);

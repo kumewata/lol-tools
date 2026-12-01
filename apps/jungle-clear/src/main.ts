@@ -311,7 +311,7 @@ function render(s: Snapshot) {
           return `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}${t.excluded ? ` class="excluded"` : ""}>
             <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], t.status === "completed" ? "" : `${keptKills(t)} キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
               lacks ? ` <span class="no-recording" title="この試行に結び付いた録画が、録画のフォルダに見つからない">録画なし</span>` : ""
-            }${excludedBadge(t)}<button type="button" class="link row-menu-toggle" data-row-menu="trial-menu-${t.id}" aria-label="この試行の操作" aria-haspopup="menu" aria-expanded="false" title="この試行の操作">…</button><span class="row-menu" id="trial-menu-${t.id}" popover><span class="row-menu-title">${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status]].join(" ・ ")}</span>${review}<button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button><button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></span></summary>
+            }${excludedBadge(t)}<button type="button" class="link row-menu-toggle" data-row-menu="trial-menu-${t.id}" style="anchor-name: --trial-menu-${t.id}" aria-label="この試行の操作" aria-haspopup="menu" aria-expanded="false" title="この試行の操作">…</button><span class="row-menu" id="trial-menu-${t.id}" style="position-anchor: --trial-menu-${t.id}" popover><span class="row-menu-title">${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status]].join(" ・ ")}</span>${review}<button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button><button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></span></summary>
             ${includeRow(t)}${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
           </details>`;
         })
@@ -697,6 +697,29 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("history").addEventListener("change", onIncludeChange);
   // The "…" menu of a history entry (800px and below): open it without
   // toggling the entry, and close it once one of its actions is chosen.
+  // A press outside an open "…" menu only closes the menu: the click that
+  // follows must not also open the trial under the pointer (Kiba's Windows
+  // check of e5b44f5). Light dismiss closes the menu on pointerdown.
+  let swallowClick = false;
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      const open = document.querySelector(".row-menu:popover-open");
+      const target = e.target as HTMLElement;
+      swallowClick = !!open && !open.contains(target) && !target.closest("button[data-row-menu]") && !!target.closest("summary");
+    },
+    true,
+  );
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!swallowClick) return;
+      swallowClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
   // Pressing "…" while its menu is open closes it on pointerdown (light
   // dismiss); remember that, so the click does not open it again.
   $("history").addEventListener(
