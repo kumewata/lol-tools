@@ -6,6 +6,7 @@ import {
   type Camp,
   type Loss,
   type SplitRow,
+  type StartSource,
   type Status,
   CAMP_LABELS,
   STATUS_LABELS,
@@ -57,6 +58,8 @@ type Reference = {
   name: string;
   kills: number[];
   fight_starts: (number | null)[];
+  /** Where each fight start came from; empty for references saved before it was kept. */
+  fight_start_sources?: (StartSource | null)[];
   video_url: string | null;
   video_anchor: number | null;
   champion: string | null;

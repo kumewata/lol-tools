@@ -37,7 +37,12 @@ export type SplitRow = {
  */
 export function routeRows(
   camps: Camp[],
-  reference: { kills: number[]; fight_starts: (number | null)[] } | null,
+  reference: {
+    kills: number[];
+    fight_starts: (number | null)[];
+    /** Missing for references saved before the source was kept. */
+    fight_start_sources?: (StartSource | null)[];
+  } | null,
 ): SplitRow[] {
   return camps.map((camp, i) => ({
     camp,
@@ -52,7 +57,7 @@ export function routeRows(
     actual_travel: null,
     ref_kill: reference?.kills[i] ?? null,
     ref_hit: reference?.fight_starts[i] ?? null,
-    ref_start_source: null,
+    ref_start_source: reference?.fight_start_sources?.[i] ?? null,
     ref_segment: null,
     ref_travel: null,
     ref_fight: null,

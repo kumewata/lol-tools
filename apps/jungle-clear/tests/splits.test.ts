@@ -29,6 +29,10 @@ test("before a trial starts, the rows carry the selected reference's times", () 
   assert.ok(rows.every((r) => r.total_delta === null && r.segment_delta === null));
   // No reference: empty rows, as before.
   assert.ok(routeRows(["blue"], null).every((r) => r.ref_kill === null));
+  // Where each fight start came from, as once a trial runs (印・被弾・手入力).
+  const sourced = routeRows(["blue", "gromp"], { kills: [79, 90.8], fight_starts: [56, 80], fight_start_sources: ["mark", null] });
+  assert.deepEqual(sourced.map((r) => r.ref_start_source), ["mark", null]);
+  assert.match(splitTable(sourced, {}), /0:56\.0[^]*?<span class="source"/);
   assert.match(splitTable(rows, {}), /1:19\.0/);
 });
 

@@ -1070,6 +1070,25 @@ details.loss-check {
   padding: 0;
 }
 
+/* The small folds (ほかの候補, the help folds): shown as a button-sized area,
+   so it is plain where to press (Kiba's Windows check of e5b44f5). */
+details.loss-check > summary,
+details.help > summary {
+  width: fit-content;
+  min-height: 24px;
+  margin: 2px 0;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  line-height: 22px;
+}
+
+details.loss-check > summary:hover,
+details.help > summary:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-sunken);
+}
+
 /* The stats section: the overall time as tiles, then the per-camp table. */
 .tiles-caption {
   margin: 0;
