@@ -155,10 +155,10 @@ header label {
 /* The state of play, DESIGN.md「状態の表示」: a filled pill with words, in
    status colours only (never the faster / slower ones). It is one of the
    three things read during play, so it is larger than body text, and as
-   wide as the longest state (練習ツール以外) so the clock beside it stays put. */
+   wide as the longest state (⚠ 練習ツール以外) so the clock beside it stays put. */
 .status {
   box-sizing: border-box;
-  min-width: 8.5em;
+  min-width: 9.75em;
   min-height: 28px;
   padding: 2px 12px;
   border-radius: 999px;
@@ -179,6 +179,13 @@ header label {
 .status.trials-off {
   background: var(--status-warn);
   color: var(--status-warn-text);
+}
+
+/* A mark as well as the colour: to some colour vision the warning orange is
+   the same as the slower red of the deltas right below. */
+.status.other-mode::before,
+.status.trials-off::before {
+  content: "⚠︎ ";
 }
 
 /* Recording next to the switch: a grey pill with a red ● while recording,
@@ -687,9 +694,12 @@ button.link.own-time {
   border-color: var(--source-own);
 }
 
+/* The reference's border is dashed, like its dashed line on the chart: the
+   purple and the own blue look alike to some colour vision. */
 button.link.ref-time {
   color: var(--source-ref);
   border-color: var(--source-ref);
+  border-style: dashed;
 }
 
 button.link.ref-time::before {
