@@ -72,11 +72,21 @@
 }
 
 :root {
+  /* The browser's own parts (scrollbars, checkboxes, select menus) follow
+     the theme too; without it the table's scrollbar stays white in dark. */
+  color-scheme: light dark;
   font-family: var(--font-ui);
   font-size: var(--text-md);
   line-height: var(--leading-md);
   color: var(--text);
   background: var(--surface-page);
+}
+
+/* Placeholders in the muted text colour (4.5:1 on the panel), not the
+   browser's dimmer default, which is hard to read in dark. */
+::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
 }
 
 /* Everything that shows numbers uses tabular digits from --font-numeric. */
@@ -325,17 +335,37 @@ main > section {
   border-color: var(--text);
 }
 
-/* The name of each part, where its links land: clear of the sticky header. */
+/* The start of 振り返る and 準備: the part's name, then links to the other
+   parts, so the way back is there mid-page without a sticky row. Where the
+   links land is clear of the sticky header. */
 .page-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
   margin: 8px 0 -8px;
-  color: var(--text-muted);
   font-size: var(--text-sm);
-  font-weight: 600;
   scroll-margin-top: 106px;
 }
 
-.page-group:first-child {
-  margin-top: 0;
+#group-now {
+  scroll-margin-top: 106px;
+}
+
+.page-group-name {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.page-group a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--text);
+}
+
+.actions[hidden] {
+  display: none;
 }
 
 /* 「はじめに」: what to do first, in place of the empty current trial. */
@@ -1169,13 +1199,13 @@ dialog.guide {
   padding: 0 20px 20px;
   color: var(--text);
   background: var(--surface-panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   line-height: 1.6;
 }
 
 dialog.guide::backdrop {
-  background: rgb(0 0 0 / 0.4);
+  background: rgb(0 0 0 / 0.6);
 }
 
 .guide-head {
@@ -1260,13 +1290,13 @@ dialog.trial-dialog {
   padding: 16px 20px;
   color: var(--text);
   background: var(--surface-panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   line-height: 1.6;
 }
 
 dialog.trial-dialog::backdrop {
-  background: rgb(0 0 0 / 0.4);
+  background: rgb(0 0 0 / 0.6);
 }
 
 dialog.trial-dialog h2 {

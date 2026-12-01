@@ -278,6 +278,9 @@ function render(s: Snapshot) {
   // The first time (no trial and no reference on this route) the place of the
   // current trial says what to do first; it goes as soon as a trial starts.
   const firstRun = !paused && current === null && s.history.length === 0 && s.references.length === 0;
+  // The split buttons do nothing without a trial; on first use they would
+  // only crowd the one thing to do next.
+  $("current-actions").hidden = firstRun;
   $("current").innerHTML = paused
     ? `<p class="trials-paused">${paused}</p>`
     : firstRun
