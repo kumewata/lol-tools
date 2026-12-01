@@ -161,6 +161,20 @@ export function signed(seconds: number): string {
   return `${sign}${(Math.abs(tenths) / 10).toFixed(1)}`;
 }
 
+/**
+ * A number tile (DESIGN.md「数字のまとめ（タイル）」): the label above, the
+ * number, then what it is compared with, each with its sign.
+ */
+export function tile(label: string, value: string, subs: string[] = []): string {
+  return `<div class="tile"><span class="tile-label">${label}</span><strong>${value}</strong>${subs
+    .map((s) => `<span class="tile-sub">${s}</span>`)
+    .join("")}</div>`;
+}
+
+export function tileRow(tiles: string[]): string {
+  return `<div class="tiles">${tiles.join("")}</div>`;
+}
+
 export function delta(seconds: number | null): string {
   if (seconds === null) return "";
   const cls = seconds > NOISE ? "slower" : seconds < -NOISE ? "faster" : "even";

@@ -91,8 +91,8 @@ test("tiles lead with the recent average and say what each delta is against", ()
   const order = ["直近 2 回の平均", "ベスト", "最初 2 回の平均", "お手本"].map((l) => html.indexOf(`>${l}<`));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.ok(order.every((i) => i >= 0));
-  assert.match(html, /直近 2 回の平均<\/span><strong>2:04\.0<\/strong><span class="trend-tile-sub">お手本差 <span class="slower">\+7\.0<\/span><\/span><span class="trend-tile-sub">最初から −4\.0<\/span>/);
-  assert.match(html, /ベスト<\/span><strong>2:00\.0<\/strong><span class="trend-tile-sub">お手本差 <span class="slower">\+3\.0<\/span>/);
+  assert.match(html, /直近 2 回の平均<\/span><strong>2:04\.0<\/strong><span class="tile-sub">お手本差 <span class="slower">\+7\.0<\/span><\/span><span class="tile-sub">最初から −4\.0<\/span>/);
+  assert.match(html, /ベスト<\/span><strong>2:00\.0<\/strong><span class="tile-sub">お手本差 <span class="slower">\+3\.0<\/span>/);
   assert.doesNotMatch(html, /秒/);
   // Without a reference there is no reference tile or delta.
   assert.doesNotMatch(trendTiles(trend()), /お手本/);

@@ -1,6 +1,6 @@
 // The trend section: a route's clear time over its completed trials, the
 // first trials against the latest, and the same per segment.
-import { type Camp, CAMP_LABELS, NOISE, cellSeconds, clock, dateTime, delta, signed } from "./splits.ts";
+import { type Camp, CAMP_LABELS, NOISE, cellSeconds, clock, dateTime, delta, signed, tile, tileRow } from "./splits.ts";
 import type { ChampionFilter } from "./stats.ts";
 
 // Mirrors the Rust types in src-tauri/src/trend.rs and `TrendView` in src-tauri/src/lib.rs.
@@ -208,12 +208,6 @@ export function trendChart(trend: Trend, width: number): string {
   </svg>`;
 }
 
-function tile(label: string, value: string, subs: string[] = []): string {
-  return `<div class="trend-tile"><span class="trend-tile-label">${label}</span><strong>${value}</strong>${subs
-    .map((s) => `<span class="trend-tile-sub">${s}</span>`)
-    .join("")}</div>`;
-}
-
 const diff = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
 
 /** The numbers above the chart: the recent average and the best against the reference first. */
@@ -229,7 +223,7 @@ export function trendTiles(trend: Trend): string {
   tiles.push(tile("ベスト", clock(trend.best), vsRef(trend.best)));
   if (trend.n > 0) tiles.push(tile(`最初 ${trend.n} 回の平均`, clock(trend.first)));
   if (trend.reference !== null) tiles.push(tile("お手本", clock(trend.reference)));
-  return `<div class="trend-tiles">${tiles.join("")}</div>`;
+  return tileRow(tiles);
 }
 
 /** How many trials are counted, in one or two sentences; the definitions are in the guide. */

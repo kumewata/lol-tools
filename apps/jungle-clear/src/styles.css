@@ -93,9 +93,9 @@
 table,
 .clock,
 .trend-chart,
-.trend-tile strong,
-.trend-tile-label,
-.trend-tile-sub,
+.tile strong,
+.tile-label,
+.tile-sub,
 button.link.ref-time,
 button.link.own-time,
 button.link.trial-no,
@@ -993,11 +993,6 @@ button.link {
   .row-menu:not(:popover-open) {
     display: none;
   }
-
-  /* The badge in the sticky camp column reads 最大 (the title says the rest). */
-  .wide-only {
-    display: none;
-  }
 }
 
 /* The time buttons' border is the source colour, the same blue as the focus
@@ -1056,11 +1051,11 @@ details.loss-check {
   padding: 0;
 }
 
-/* The stats section: the overall time, then the per-camp table. */
-.stats-total {
-  margin: 0 0 4px;
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
+/* The stats section: the overall time as tiles, then the per-camp table. */
+.tiles-caption {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
 .stats .count {
@@ -1069,22 +1064,13 @@ details.loss-check {
 }
 
 /* The camp that varies the most: my own spread, not a delta against the
-   reference, so no red — a left bar and the words ばらつき最大. */
+   reference, so no red — a left bar, named in the line above the table. */
 .stats tr[data-most-variable] td.camp {
   box-shadow: inset 4px 0 0 var(--text), inset -1px 0 0 var(--border);
 }
 
 .stats td.worst {
   font-weight: 600;
-}
-
-.variable-badge {
-  margin-left: 8px;
-  padding: 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
 }
 
 /* A trial left out of the stats and the trend: still listed, greyed out. */
@@ -1151,15 +1137,15 @@ button.link.trial-no {
   text-decoration: line-through;
 }
 
-/* The trend section: the numbers, the chart, then the tables. */
-.trend-tiles {
+/* Number tiles, in the stats and the trend (DESIGN.md「数字のまとめ（タイル）」). */
+.tiles {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin: 8px 0;
 }
 
-.trend-tile {
+.tile {
   display: grid;
   align-content: start;
   gap: 2px;
@@ -1170,13 +1156,13 @@ button.link.trial-no {
   background: var(--surface-sunken);
 }
 
-.trend-tile strong {
+.tile strong {
   font-size: var(--text-xl);
   line-height: var(--leading-xl);
 }
 
-.trend-tile-label,
-.trend-tile-sub {
+.tile-label,
+.tile-sub {
   color: var(--text-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);

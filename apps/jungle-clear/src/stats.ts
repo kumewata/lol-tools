@@ -1,5 +1,5 @@
 // The stats section: per-camp personal best, mean and spread of the route's trials.
-import { type Camp, CAMP_LABELS, cellSeconds, clock, delta, duration } from "./splits.ts";
+import { type Camp, CAMP_LABELS, cellSeconds, clock, delta, duration, tile, tileRow } from "./splits.ts";
 
 // Mirrors the Rust types in src-tauri/src/stats.rs.
 export type ChampionFilter = "all" | "unknown" | { is: string };
@@ -104,15 +104,21 @@ export function periodNote(filter: StatsFilter): string {
   return `直近 ${filter.period.last} 回は、${from}の新しい方から数える。湧く前の撃破しかない試行（有効な撃破が 0 の試行）は数に入らない。`;
 }
 
-/** Overall time: the last camp's kill. */
-function totalLine(rows: CampStats[], hasRef: boolean): string {
+/**
+ * Overall time (the last camp's kill) as tiles, the same as the trend's: the
+ * mean against the reference first, then the best, then the reference.
+ */
+function totalTiles(rows: CampStats[], hasRef: boolean): string {
   const last = rows[rows.length - 1];
   const total = last?.kill;
-  if (!total) return `<p class="stats-total">総合タイム: 完走した試行がない</p>`;
-  const ref = hasRef
-    ? `・お手本差 平均 ${delta(last.kill_mean_delta)} / ベスト ${delta(last.kill_best_delta)}`
-    : "";
-  return `<p class="stats-total">総合タイム（${CAMP_LABELS[last.camp]}の撃破）: ベスト <strong>${clock(total.best)}</strong>・平均 ${clock(total.mean)} ${spread(total, true)}（${total.count} 件）${ref}</p>`;
+  if (!total) return `<p class="hint">総合タイムは、最後のキャンプまで来た試行があると出る。</p>`;
+  const vsRef = (d: number | null) => (hasRef ? [`お手本差 ${delta(d)}`] : []);
+  const tiles = [
+    tile(`平均（${total.count} 件）`, clock(total.mean), [...vsRef(last.kill_mean_delta), `ばらつき ${spread(total, true)}`]),
+    tile("ベスト", clock(total.best), vsRef(last.kill_best_delta)),
+  ];
+  if (hasRef && last.ref_kill !== null) tiles.push(tile("お手本", clock(last.ref_kill)));
+  return `<p class="tiles-caption">総合タイム（${CAMP_LABELS[last.camp]}の撃破）</p>${tileRow(tiles)}`;
 }
 
 /** Names the camp whose segment varies the most. */
@@ -136,8 +142,9 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
       const segment = r.segment;
       const count = kill?.count ?? 0;
       const most = i === stats.most_variable;
-      return `<tr${most ? " data-most-variable" : ""}>
-        <td class="camp">${CAMP_LABELS[r.camp]}${most ? `<span class="variable-badge" title="ばらつき最大"><span class="wide-only">ばらつき</span>最大</span>` : ""}</td>
+      // The camp is named in the line above the table; the row only gets a bar.
+      return `<tr${most ? ` data-most-variable title="一番ばらつく区間"` : ""}>
+        <td class="camp">${CAMP_LABELS[r.camp]}</td>
         <td>${count}</td>
         <td class="group-start">${kill ? clock(kill.best) : ""}</td>
         <td>${kill ? clock(kill.mean) : ""}</td>
@@ -154,7 +161,7 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
     .join("");
   const refHead = (title: string, label: string) => (hasRef ? `<th title="${title}">${label}</th>` : "");
   const note = periodNote(filter);
-  return `${totalLine(stats.rows, hasRef)}${variableLine(stats)}${countLine(stats, filter)}${note ? `<p class="hint">${note}</p>` : ""}<div class="table-scroll"><table class="stats">
+  return `${totalTiles(stats.rows, hasRef)}${variableLine(stats)}${countLine(stats, filter)}${note ? `<p class="hint">${note}</p>` : ""}<div class="table-scroll"><table class="stats">
     <thead><tr>
       <th rowspan="2" class="camp">キャンプ</th>
       <th rowspan="2" title="このキャンプを倒した試行の数">件数</th>
@@ -165,7 +172,7 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
       <th class="group-start">ベスト</th><th>平均</th><th title="標準偏差。平均からふだんどれだけぶれるか">ばらつき（秒）</th>
       ${refHead("平均の撃破時刻がお手本より何秒遅いか（＋が遅れ）", "お手本差（平均）")}
       ${refHead("自己ベストの撃破時刻がお手本より何秒遅いか（＋が遅れ）", "お手本差（ベスト）")}
-      <th class="group-start">ベスト（秒）</th><th>平均（秒）</th><th title="標準偏差。一番大きいキャンプに「ばらつき最大」を付ける">ばらつき（秒）</th>
+      <th class="group-start">ベスト（秒）</th><th>平均（秒）</th><th title="標準偏差。一番大きいキャンプの行に左の太線を付ける">ばらつき（秒）</th>
       ${refHead("平均の区間がお手本の区間より何秒長いか（＋が遅れ）", "お手本差（平均）")}
       <th class="group-start" title="前の撃破から殴り始めまで">移動（秒）</th><th title="殴り始めから撃破まで">戦闘（秒）</th>
     </tr></thead>
