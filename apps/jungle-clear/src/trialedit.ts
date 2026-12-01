@@ -58,7 +58,7 @@ function open(opts: Options, action: "delete" | "reroute", id: number) {
   pending = { action, trial };
   const routes = opts.routes();
   const from = routeName(routes, trial.route_id);
-  $("trial-dialog-title").textContent = action === "delete" ? "この試行を消す" : "この試行のルートを付け替える";
+  $("trial-dialog-title").textContent = action === "delete" ? "この試行を消しますか" : "この試行のルートを付け替えますか";
   $("trial-dialog-what").textContent = `${opts.describe(id)}（${from}）`;
   $("trial-dialog-route-field").hidden = action !== "reroute";
   $("trial-dialog-preview").innerHTML = "";
@@ -67,7 +67,7 @@ function open(opts: Options, action: "delete" | "reroute", id: number) {
   ok.className = action === "delete" ? "danger" : "primary";
   if (action === "delete") {
     $("trial-dialog-note").textContent =
-      "消すと「これまでの試行」と集計から外れ、元に戻せない。録画ファイルは消さない。この試行から作ったお手本は残る。";
+      "この試行が「これまでの試行」と集計から消えます。録画ファイルと、この試行から作ったお手本は残ります。元に戻せません。";
     ok.textContent = "消す";
   } else {
     const select = $<HTMLSelectElement>("trial-dialog-route");
@@ -75,7 +75,7 @@ function open(opts: Options, action: "delete" | "reroute", id: number) {
       .map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(routeName(routes, r))}</option>`)
       .join("");
     $("trial-dialog-note").textContent =
-      "撃破の順番はそのままで、キャンプ名を新しいルートの順に振り直す。録画の印と殴り始めも順番どおりに付いていく。区間、お手本との差、集計は新しいルートで計算し直し、この試行は新しいルートの「これまでの試行」に移る。元のルートへは同じ操作で戻せる。";
+      "撃破の順番はそのままで、キャンプ名を新しいルートの順に振り直します。録画の印と殴り始めも順番どおりに付いていきます。区間、お手本との差、集計は新しいルートで計算し直し、この試行は新しいルートの「これまでの試行」に移ります。元のルートへは同じ操作で戻せます。";
     ok.textContent = "付け替える";
     renderPreview(opts);
   }
