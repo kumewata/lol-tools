@@ -87,7 +87,7 @@ function open(opts: Options, action: "rename" | "delete", id: string) {
   if (!route || route.builtin) return;
   pending = { action, route };
   const locks = routeLocks(route, opts.uses().find((u) => u.route_id === id), opts.state());
-  $("route-dialog-title").textContent = action === "rename" ? "ルートの名前を変える" : "このルートを消す";
+  $("route-dialog-title").textContent = action === "rename" ? "このルートの名前を変えますか" : "このルートを消しますか";
   $("route-dialog-what").textContent = `${route.name}（${campLine(route.camps)}）`;
   $("route-dialog-name-field").hidden = action !== "rename";
   $<HTMLInputElement>("route-dialog-name").value = route.name;
@@ -98,15 +98,15 @@ function open(opts: Options, action: "rename" | "delete", id: string) {
   const ok = $<HTMLButtonElement>("route-dialog-ok");
   ok.className = action === "delete" ? "danger" : "primary";
   if (action === "rename") {
-    $("route-dialog-note").textContent = "試行とお手本はそのまま、このルートの名前だけが変わる。";
+    $("route-dialog-note").textContent = "試行とお手本はそのままで、このルートの名前だけが変わります。";
     ok.textContent = "変える";
     ok.disabled = false;
   } else {
     $("route-dialog-note").textContent =
       locks.delete ??
       (locks.deleteTrials > 0
-        ? `このルートの試行が ${locks.deleteTrials} 件ある。試行を残すなら、「これまでの試行」の「ルートを変える」で別のルートへ移してから消す。試行ごと消すと元に戻せない。録画ファイルは消さない。`
-        : "このルートを使う試行とお手本はない。消すと元に戻せない。");
+        ? `このルートの試行が ${locks.deleteTrials} 件あります。試行を残すときは、「これまでの試行」の「ルートを変える」で別のルートへ移してから消してください。試行ごと消すと、録画ファイルは残りますが元に戻せません。`
+        : "このルートを使う試行とお手本はありません。元に戻せません。");
     ok.textContent = "消す";
     ok.disabled = locks.delete !== null || locks.deleteTrials > 0;
   }

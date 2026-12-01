@@ -21,6 +21,7 @@ import { anchorLabel, parseClock, videoClock } from "./refvideo";
 import { installCapture, resetCapture } from "./captureui";
 import { installTrialEdit } from "./trialedit";
 import { saveThenReset } from "./form";
+import { deleteNote, referenceListHtml } from "./referenceedit";
 import { type Route, type RouteUse, installRouteEdit, routeListHtml, routeLocks } from "./routeedit";
 import { type ReviewRequest, lacksRecording, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
 import {
@@ -189,7 +190,8 @@ function setEditing(reference: Reference | null) {
   $<HTMLInputElement>("reference-video-anchor").value = anchor == null ? "" : videoClock(anchor);
   showAnchorLabel();
   $("reference-editing").hidden = !reference;
-  $("reference-editing-text").textContent = reference ? `「${reference.name}」を編集中` : "";
+  $("reference-editing-text").textContent = reference ? `「${reference.name}」を直している` : "";
+  $("reference-form-title").textContent = reference ? "お手本を直す" : "お手本を作る";
   $("reference-submit").textContent = reference ? "上書きして選ぶ" : "保存して選ぶ";
 }
 /** Names the moment the video field wants, from the first camp's typed fight start. */
@@ -248,15 +250,14 @@ function render(s: Snapshot) {
     [["", "なし"], ...s.references.map((r): [string, string] => [r.id, r.champion ? `${r.name}（${r.champion}）` : r.name])],
     s.reference_id ?? "",
   );
-  $<HTMLButtonElement>("delete-reference").disabled = s.reference_id === null;
-  $<HTMLButtonElement>("edit-reference").disabled = s.reference_id === null;
+  renderReferences(s);
   const selected = s.references.find((r) => r.id === s.reference_id) ?? null;
   setReference(selected, s.routes.find((r) => r.id === selected?.route_id)?.camps[0]);
   const refVideo = refVideoOption();
 
   const current = s.current;
   $("trial-title").innerHTML = current
-    ? `現在の試行（${STATUS_LABELS[current.status]}、${keptKills(current)}/${s.route.camps.length}） ${deltaSummary(current.rows)}`
+    ? `現在の試行（${STATUS_LABELS[current.status]}、${keptKills(current)}/${s.route.camps.length}） <span class="current-delta">${deltaSummary(current.rows)}</span>`
     : trialsOff
       ? "現在の試行（記録オフ）"
       : "現在の試行";
@@ -498,6 +499,52 @@ function setReordering(route: Route | null) {
   $("route-submit").textContent = route ? "順番を保存" : "保存して選ぶ";
 }
 
+function renderReferences(s: Snapshot) {
+  const html = referenceListHtml(s.references, s.reference_id);
+  const list = $("reference-list");
+  if (list.dataset.key !== html) {
+    list.innerHTML = html;
+    list.dataset.key = html;
+  }
+  list.hidden = s.references.length === 0;
+  $("reference-list-empty").hidden = s.references.length > 0;
+}
+
+/** The reference the delete dialog asks about. */
+let deletingReference: string | null = null;
+
+function openReferenceDelete(id: string) {
+  const reference = latest?.references.find((r) => r.id === id);
+  if (!reference) return;
+  deletingReference = id;
+  $("reference-dialog-what").textContent = reference.champion ? `${reference.name}（${reference.champion}）` : reference.name;
+  $("reference-dialog-note").textContent = deleteNote(latest?.reference_id === id);
+  $<HTMLDialogElement>("reference-dialog").showModal();
+  // Deleting starts on キャンセル (DESIGN.md「ダイアログ」).
+  $<HTMLButtonElement>("reference-dialog-cancel").focus();
+}
+
+function installReferenceEdit() {
+  $("reference-list").addEventListener("click", (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-reference-edit]");
+    const id = button?.dataset.reference;
+    if (!button || !id) return;
+    if (button.dataset.referenceEdit === "delete") return openReferenceDelete(id);
+    const reference = latest?.references.find((r) => r.id === id);
+    if (!reference) return;
+    setEditing(reference);
+    $("reference-form").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  const dialog = $<HTMLDialogElement>("reference-dialog");
+  $("reference-dialog-cancel").addEventListener("click", () => dialog.close());
+  $("reference-dialog-ok").addEventListener("click", async () => {
+    const id = deletingReference;
+    dialog.close();
+    deletingReference = null;
+    if (id) await call("delete_reference", { referenceId: id });
+  });
+}
+
 function renderRoutes(s: Snapshot) {
   const state = { selected: s.route.id, running: s.current?.route_id ?? null };
   // The browser rewrites attributes, so compare what was set, not innerHTML.
@@ -579,12 +626,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("reference-fields").addEventListener("input", showAnchorLabel);
   installCapture({ route: () => latest?.route.camps ?? [], changed: showAnchorLabel });
   $("reference-cancel").addEventListener("click", () => setEditing(null));
-  $("edit-reference").addEventListener("click", () => {
-    const reference = latest?.references.find((r) => r.id === latest?.reference_id);
-    if (!reference) return;
-    setEditing(reference);
-    $("reference-form").scrollIntoView({ behavior: "smooth", block: "start" });
-  });
+  installReferenceEdit();
   $("reference-trial-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = $<HTMLSelectElement>("reference-trial").value;
@@ -608,10 +650,6 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("reference").addEventListener("change", (e) =>
     call("select_reference", { referenceId: (e.target as HTMLSelectElement).value || null }),
   );
-  $("delete-reference").addEventListener("click", () => {
-    const id = $<HTMLSelectElement>("reference").value;
-    if (id) call("delete_reference", { referenceId: id });
-  });
   // `toggle` does not bubble, so listen in the capture phase.
   $("history").addEventListener(
     "toggle",

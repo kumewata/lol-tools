@@ -121,14 +121,47 @@ body {
 header {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px 24px;
   align-items: center;
-  padding: 10px 16px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+/* DESIGN.md「ヘッダー」: the state of play (left), the practice settings
+   (right), the guide at the end. A label never wraps apart from its control. */
+.header-status,
+.header-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+
+.header-settings {
+  margin-left: auto;
+}
+
+header label {
+  white-space: nowrap;
+}
+
+/* 960 and below: the state on the first row, the settings and the guide on the second. */
+@media (max-width: 960px) {
+  .header-status {
+    flex-basis: 100%;
+  }
+
+  .header-settings {
+    margin-left: 0;
+  }
+
+  .guide-open {
+    margin-left: auto;
+  }
 }
 
 .status {
@@ -209,9 +242,22 @@ footer.legal {
   line-height: var(--leading-xs);
 }
 
-.clock {
+/* The numbers looked at during play: the clock and the current trial's
+   cumulative delta (DESIGN.md「文字」 --text-2xl). */
+.clock,
+#trial-title .current-delta {
+  font-size: var(--text-2xl);
+  line-height: var(--leading-2xl);
   font-weight: 600;
-  min-width: 5em;
+}
+
+.clock {
+  min-width: 7ch;
+}
+
+#trial-title .current-delta {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
 }
 
 /* minmax(0, 1fr): the column may be narrower than the split table, which
@@ -976,9 +1022,6 @@ details.trend-trials {
 }
 
 /* The guide: a modal over the whole app, opened from the header. */
-.guide-open {
-  margin-left: auto;
-}
 
 dialog.guide {
   box-sizing: border-box;

@@ -10,16 +10,20 @@
   </head>
 
   <body>
+    <!-- The state of play on the left, the practice settings on the right,
+         the guide at the end (DESIGN.md「ヘッダー」). -->
     <header>
-      <span id="status" class="status">ゲーム待ち</span>
-      <span id="clock" class="clock" title="試行の開始（ゲーム開始か最後のリセット）からの経過">--:--.-</span>
-      <label title="練習ツールの試合を試行として記録する。フルクリア以外の練習（コンボ、ガンクなど）では外す"><input id="trials-enabled" type="checkbox" /> 記録</label>
-      <label id="record-label" title="ゲームの画面を録画する（Windows のみ）"><input id="record-enabled" type="checkbox" /> 録画</label>
-      <span id="record-status" class="record-status" hidden></span>
-      <label>ルート <select id="route"></select></label>
-      <label>お手本 <select id="reference"></select></label>
-      <button id="edit-reference" type="button" title="選んでいるお手本の名前と時刻を直す">編集</button>
-      <button id="delete-reference" type="button" title="選んでいるお手本を削除">削除</button>
+      <div class="header-status">
+        <span id="status" class="status">ゲーム待ち</span>
+        <span id="clock" class="clock" title="試行の開始（ゲーム開始か最後のリセット）からの経過">--:--.-</span>
+        <label title="練習ツールの試合を試行として記録する。フルクリア以外の練習（コンボ、ガンクなど）では外す"><input id="trials-enabled" type="checkbox" /> 記録</label>
+        <label id="record-label" title="ゲームの画面を録画する（Windows のみ）"><input id="record-enabled" type="checkbox" /> 録画</label>
+        <span id="record-status" class="record-status" hidden></span>
+      </div>
+      <div class="header-settings">
+        <label>ルート <select id="route"></select></label>
+        <label>お手本 <select id="reference"></select></label>
+      </div>
       <button id="guide-open" class="guide-open" type="button" title="練習ガイドを開く">ガイド</button>
     </header>
 
@@ -50,7 +54,7 @@
         <h4>ルートとお手本を選ぶ</h4>
         <ul>
           <li><strong>ルート</strong>：上部の「ルート」で選ぶ。組み込みは「赤始動 6 キャンプ」と「青始動 6 キャンプ」。ほかの順番は「ルートを作る」でキャンプを順に押して保存する。キャンプを 1 つだけにすると、そのキャンプの反復練習になる。</li>
-          <li><strong>お手本</strong>：比べる相手のタイム。上部の「お手本」で選ぶ。「お手本タイムの入力」で各キャンプの撃破時刻を入れて作るか（手で打つか、下の「動画を見ながら入力」）、「この試行をお手本にする」で自分の完走した試行から作る。お手本を選ばないと、表に差が出ない。</li>
+          <li><strong>お手本</strong>：比べる相手のタイム。上部の「お手本」で選ぶ。「お手本」の節の「お手本を作る」で各キャンプの撃破時刻を入れて作るか（手で打つか、下の「動画を見ながら入力」）、「この試行をお手本にする」で自分の完走した試行から作る。お手本を選ばないと、表に差が出ない。作ったお手本は、同じ節の一覧の「直す」「消す」で直したり消したりする。</li>
           <li><strong>チャンピオン</strong>：試行を始めたときに API から取って自動で記録する。入力は要らない。お手本には任意で入れる。</li>
         </ul>
         <h4>お手本を動画を見ながら入れる</h4>
@@ -136,7 +140,7 @@
         <ul>
           <li>「録画で見直す」の表の行を押すと、そのキャンプの戦闘の少し前から再生する。</li>
           <li>表の青い時刻ボタンは、自分の録画のその場面を再生する。「これまでの試行」の表から押すと、「録画で見直す」をその試行で開く。</li>
-          <li>琥珀色の ▶ 付きの時刻ボタンは、お手本の YouTube 動画のその場面を再生する。お手本に動画を付けたとき（「お手本タイムの入力」の「お手本の動画」）だけ出る。</li>
+          <li>琥珀色の ▶ 付きの時刻ボタンは、お手本の YouTube 動画のその場面を再生する。お手本に動画を付けたとき（「お手本」の節の「お手本の動画」）だけ出る。</li>
         </ul>
       </section>
 
@@ -242,6 +246,16 @@
       <div class="actions">
         <button id="trial-dialog-cancel" type="button">キャンセル</button>
         <button id="trial-dialog-ok" type="button"></button>
+      </div>
+    </dialog>
+
+    <dialog id="reference-dialog" class="trial-dialog" aria-labelledby="reference-dialog-title">
+      <h2 id="reference-dialog-title">このお手本を消しますか</h2>
+      <p id="reference-dialog-what"></p>
+      <p id="reference-dialog-note" class="hint"></p>
+      <div class="actions">
+        <button id="reference-dialog-cancel" type="button">キャンセル</button>
+        <button id="reference-dialog-ok" class="danger" type="button">消す</button>
       </div>
     </dialog>
 
@@ -356,7 +370,11 @@
       </section>
 
       <section>
-        <h2>お手本タイムの入力</h2>
+        <h2>お手本</h2>
+        <h3>このルートのお手本</h3>
+        <ul id="reference-list" class="route-list"></ul>
+        <p id="reference-list-empty" class="hint" hidden>このルートのお手本はまだない。下の欄に時刻を入れるか、完走した試行から作る。</p>
+        <h3 id="reference-form-title">お手本を作る</h3>
         <p class="hint">
           各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
           お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。動画で最初のキャンプを殴り始めた瞬間に止めて、その動画の時刻を入れる。お手本に最初のキャンプの殴り始めがなければ、キャンプが出現した瞬間（0:55、グロンプは 1:07）で合わせる。
