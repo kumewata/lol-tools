@@ -70,6 +70,11 @@ test("the anchor field names the moment to stop the video at", () => {
     anchorLabel(null, "gromp", "グロンプ"),
     "お手本に殴り始めがないので、最初のキャンプ（グロンプ）が出現した場面（ゲーム内 1:07.0）が動画の",
   );
+  // A form with nothing typed yet does not say the reference lacks anything.
+  assert.equal(
+    anchorLabel(null, "blue", "青バフ", false),
+    "最初のキャンプ（青バフ）が出現した場面（ゲーム内 0:55.0）が動画の",
+  );
 });
 
 test("a typed fight start reads the way the Rust side parses it", () => {

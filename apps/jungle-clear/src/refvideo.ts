@@ -31,12 +31,18 @@ export function parseClock(text: string): number | null {
  * in, for a reference whose first camp is `firstCamp` (named `name`) and
  * fight starts there at `firstStart` (null when it has none).
  */
-export function anchorLabel(firstStart: number | null, firstCamp: Camp | undefined, name: string): string {
+export function anchorLabel(
+  firstStart: number | null,
+  firstCamp: Camp | undefined,
+  name: string,
+  typed = true,
+): string {
   const camp = name ? `（${name}）` : "";
   const at = videoClock(anchorTime(firstStart, firstCamp));
-  return firstStart === null
-    ? `お手本に殴り始めがないので、最初のキャンプ${camp}が出現した場面（ゲーム内 ${at}）が動画の`
-    : `最初のキャンプ${camp}を殴り始めた場面（ゲーム内 ${at}）が動画の`;
+  if (firstStart !== null) return `最初のキャンプ${camp}を殴り始めた場面（ゲーム内 ${at}）が動画の`;
+  // Before anything is typed, nothing is missing yet (inventory #14).
+  const why = typed ? "お手本に殴り始めがないので、" : "";
+  return `${why}最初のキャンプ${camp}が出現した場面（ゲーム内 ${at}）が動画の`;
 }
 
 /** The video second at in-game 0:00 for a video `anchor` shown at in-game `anchorAt`. */

@@ -47,6 +47,9 @@
 
       <section id="guide-prep">
         <h3>1. 準備</h3>
+        <p>
+          画面は上から「いま」（現在の試行）、「振り返る」（これまでの試行、集計、推移、録画で見直す）、「準備」（お手本、ルート）の順に並ぶ。上部の 3 つのリンクで、それぞれの始まりへ移れる。「振り返る」「準備」の始まりにも、ほかのまとまりへのリンクがある。試行もお手本もないうちは、現在の試行の場所に「はじめに」と次にやることが出る。
+        </p>
         <h4>ゲームを練習ツールで起動する</h4>
         <p>
           アプリは、ゲームが公開する Live Client Data API を 0.25 秒ごとに読んで撃破を検知する。練習ツールでゲームに入ると、上部の「ゲーム待ち」が「接続中」に変わる。
@@ -280,17 +283,30 @@
 
     <p id="error" class="error" hidden></p>
     <p id="mode-notice" class="mode-notice" hidden></p>
+    <!-- The page in three parts (DESIGN.md「節の並び」), after the bands so
+         they stay next to the header. Not sticky: the start of 振り返る and
+         準備 carries links back as well. -->
+    <nav class="page-nav" aria-label="ページ内の移動">
+      <a href="#group-now" title="現在の試行">いま</a>
+      <a href="#group-review" title="これまでの試行、集計、推移、録画で見直す">振り返る</a>
+      <a href="#group-prep" title="お手本、ルート">準備</a>
+    </nav>
 
     <main>
-      <section>
+      <section id="group-now">
         <h2 id="trial-title">現在の試行</h2>
         <div id="current"></div>
-        <div class="actions">
+        <div id="current-actions" class="actions">
           <button id="split" type="button">手動で区切る</button>
           <button id="undo" type="button">直前の区切りを取り消す</button>
         </div>
       </section>
 
+      <div id="group-review" class="page-group">
+        <span class="page-group-name">振り返る</span>
+        <a href="#group-now">↑ いま</a>
+        <a href="#group-prep">↓ 準備</a>
+      </div>
       <section>
         <h2>これまでの試行</h2>
         <div id="history"></div>
@@ -372,6 +388,11 @@
         <div id="review-rows"></div>
       </section>
 
+      <div id="group-prep" class="page-group">
+        <span class="page-group-name">準備</span>
+        <a href="#group-now">↑ いま</a>
+        <a href="#group-review">↑ 振り返る</a>
+      </div>
       <section>
         <h2>お手本</h2>
         <h3>このルートのお手本</h3>
