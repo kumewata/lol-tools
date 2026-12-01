@@ -151,6 +151,11 @@ pub struct Trial {
     /// API did not give it.
     #[serde(default)]
     pub champion: Option<String>,
+    /// Left out of the stats and the trend by hand (a misdetected or botched
+    /// run). It stays in the history and keeps its table. Trials saved
+    /// before this field are counted.
+    #[serde(default)]
+    pub excluded: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -545,6 +550,7 @@ mod tests {
             marks: Vec::new(),
             recording: None,
             champion: None,
+            excluded: false,
         };
         let mut set = |kind, t| trial.set_mark(kind, t, false, 2);
         assert_eq!(set(MarkKind::AttackStart, 55.5), Ok(0));
@@ -588,6 +594,7 @@ mod tests {
             marks: Vec::new(),
             recording: None,
             champion: None,
+            excluded: false,
         }
     }
 
@@ -662,6 +669,7 @@ mod tests {
             }],
             recording: None,
             champion: None,
+            excluded: false,
         };
         assert_eq!(trial.to_reference("r".into(), "n".into()), None);
         trial.status = TrialStatus::Completed;

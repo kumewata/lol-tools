@@ -22,6 +22,8 @@ export type Stats = {
   trials: number;
   aborted: number;
   early_kills: number;
+  /** Trials left out by hand ("集計から外す"). */
+  excluded: number;
   rows: CampStats[];
   most_variable: number | null;
   champions: string[];
@@ -56,7 +58,10 @@ export function parseChampion(value: string): ChampionFilter {
 }
 
 /** The champion filter's choices: all, each champion seen, and unknown when some trial has none. */
-export function championOptions(stats: Stats, selected: ChampionFilter): [string, string][] {
+export function championOptions(
+  stats: Pick<Stats, "champions" | "has_unknown_champion">,
+  selected: ChampionFilter,
+): [string, string][] {
   const names = [...stats.champions];
   if (typeof selected !== "string" && !names.includes(selected.is)) names.push(selected.is);
   const options: [string, string][] = [["all", "すべて"], ...names.map((n): [string, string] => [`is:${n}`, n])];
@@ -86,7 +91,8 @@ export function countLine(stats: Stats, filter: StatsFilter): string {
   const early = stats.early_kills
     ? ` キャンプが湧く前の撃破（誤検出）がある ${stats.early_kills} 件は、その撃破から先を数えない。`
     : "";
-  return `<p class="hint">完走 ${completed} 件${aborted}を集計。各キャンプの件数は、そのキャンプまで来た試行の数。${early}</p>`;
+  const excluded = stats.excluded ? `集計から外した ${stats.excluded} 件は数えない。` : "";
+  return `<p class="hint">完走 ${completed} 件${aborted}を集計。各キャンプの件数は、そのキャンプまで来た試行の数。${early}${excluded}</p>`;
 }
 
 /** What "last N" counts from, which depends on the aborted switch. */

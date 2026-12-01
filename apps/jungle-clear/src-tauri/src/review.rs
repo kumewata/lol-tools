@@ -645,6 +645,7 @@ mod tests {
             marks,
             recording: None,
             champion: None,
+            excluded: false,
         }
     }
 

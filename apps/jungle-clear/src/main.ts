@@ -34,6 +34,17 @@ import {
   periodValue,
   statsBody,
 } from "./stats";
+import {
+  type Trend,
+  type TrendFilter,
+  countOptions,
+  includeSwitch,
+  segmentTable,
+  trendChart,
+  trendNote,
+  trendTiles,
+  trialTable,
+} from "./trend";
 
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
 type Reference = {
@@ -57,6 +68,8 @@ type TrialView = {
   status: Status;
   marks: Mark[];
   champion: string | null;
+  /** Left out of the stats and the trend by hand. */
+  excluded: boolean;
   rows: SplitRow[];
   ignored_kills: number;
   loss: Loss | null;
@@ -79,6 +92,8 @@ type Snapshot = {
   history: TrialView[];
   stats_filter: StatsFilter;
   stats: Stats;
+  trend_filter: TrendFilter;
+  trend: Trend;
   /** Whether practice-tool games make trials (and recordings) at all. */
   record_trials: boolean;
   /** Trials were turned on mid-trial: the next reset starts the first recorded one. */
@@ -135,6 +150,17 @@ function keptKills(t: TrialView): number {
 function earlyKillNote(t: TrialView): string {
   if (t.ignored_kills === 0) return "";
   return `<span class="gap" title="キャンプが湧く前（0:55、グロンプは 1:07）の撃破は、ショップの返金などを撃破と誤検出したもの。その撃破から先は表と集計に入れない">湧く前の撃破 ${t.ignored_kills} 件を除外</span>`;
+}
+
+/** The "集計外" mark in a history entry's summary; the switch is inside the entry. */
+function excludedBadge(t: TrialView): string {
+  return t.excluded ? ` <span class="excluded-badge" title="推移と集計に入れていない">集計外</span>` : "";
+}
+
+/** The "集計に入れる" switch above a finished trial's table in the history. */
+function includeRow(t: TrialView): string {
+  if (t.status === "in_progress") return "";
+  return `<div class="include-row">${includeSwitch(t.id, t.excluded, { text: "集計に入れる" })}</div>`;
 }
 
 let renderedRouteKey: string | null = null;
@@ -270,21 +296,22 @@ function render(s: Snapshot) {
   $("history").innerHTML = s.history.length
     ? s.history
         .map(
-          (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}>
+          (t) => `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}${t.excluded ? ` class="excluded"` : ""}>
             <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${keptKills(t)}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
               t.status === "in_progress"
                 ? ""
                 : lacksRecording(t.id)
                   ? ` <span class="no-recording" title="この試行に結び付いた録画が、録画のフォルダに見つからない">録画なし</span>`
                   : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
-            } <button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button> <button type="button" class="link" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></summary>
-            ${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
+            }${excludedBadge(t)} <button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button> <button type="button" class="link" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></summary>
+            ${includeRow(t)}${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
           </details>`,
         )
         .join("")
     : `<p class="hint">まだ記録がない。</p>`;
 
   renderStats(s);
+  renderTrend(s);
   renderRoutes(s);
 
   const finished = JSON.stringify(
@@ -334,6 +361,72 @@ function renderStats(s: Snapshot) {
   $("stats-body").innerHTML = statsBody(s.stats, filter);
   const names = s.stats.champions.map((n) => `<option value="${escapeHtml(n)}"></option>`).join("");
   if ($("champion-names").innerHTML !== names) $("champion-names").innerHTML = names;
+}
+
+/** Whether the trend's trial table is unfolded; the table is rebuilt when the trend changes. */
+let trendTrialsOpen = false;
+
+function renderTrend(s: Snapshot) {
+  const trend = s.trend;
+  const filter = s.trend_filter;
+  setOptions($("trend-route"), s.routes.map((r) => [r.id, r.name]), trend.route_id);
+  setOptions($("trend-champion"), championOptions(trend, filter.champion), championValue(filter.champion));
+  setOptions($("trend-n"), countOptions(filter.n), String(filter.n));
+  setOptions(
+    $("trend-reference"),
+    trend.references.map((r): [string, string] => [r.id, r.champion ? `${r.name}（${r.champion}）` : r.name]),
+    trend.reference_id ?? "",
+  );
+  $("trend-reference-field").hidden = trend.references.length === 0;
+  const camps = s.routes.find((r) => r.id === trend.route_id)?.camps ?? [];
+  const body = $("trend-body");
+  // The chart is drawn at the section's width; a snapshot arrives 4 times a
+  // second, so the HTML is replaced only when it changes.
+  const width = Math.max(body.clientWidth, 280);
+  const inHistory = (id: number) => s.history.some((t) => t.id === id);
+  const html =
+    trend.trials.length === 0
+      ? `<p class="hint">このルート${filter.champion === "all" ? "" : "とチャンピオン"}で完走した試行がまだない。${
+          filter.champion === "all"
+            ? "練習ツールでこのルートをフルクリアすると、ここに出る。"
+            : "チャンピオンを「すべて」にするか、練習ツールでこのルートをフルクリアすると、ここに出る。"
+        }</p>`
+      : `${trendTiles(trend)}${trendNote(trend, filter.n)}<div class="trend-chart-box">${trendChart(trend, width)}</div>${
+          trend.counted ? `<p class="legend">横は回、縦はクリアタイム。点を押すと試行を開く。</p>` : ""
+        }${segmentTable(trend, camps)}${trialTable(trend, camps, inHistory, trendTrialsOpen)}`;
+  if (body.dataset.key !== html) {
+    body.innerHTML = html;
+    body.dataset.key = html;
+  }
+}
+
+/**
+ * Handles a change of a "集計に入れる" switch. It can be undone, so it asks
+ * nothing; unchecked leaves the trial out of the stats and the trend.
+ */
+function onIncludeChange(e: Event) {
+  const box = e.target as HTMLInputElement;
+  if (box.dataset.include === undefined) return;
+  void call("set_trial_excluded", { trialId: Number(box.dataset.include), excluded: !box.checked });
+}
+
+/** Saves the trend filter with one field changed. */
+function setTrendFilter(change: Partial<TrendFilter>) {
+  if (latest) void call("set_trend_filter", { filter: { ...latest.trend_filter, ...change } });
+}
+
+/**
+ * Opens a trial picked on the trend: in the trial history when it is listed
+ * there, else in the recording review.
+ */
+function gotoTrial(id: number) {
+  const entry = $("history").querySelector<HTMLDetailsElement>(`details[data-id="${id}"]`);
+  if (entry) {
+    entry.open = true;
+    entry.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  window.dispatchEvent(new CustomEvent("review-trial", { detail: { trialId: id } satisfies ReviewRequest }));
 }
 
 /**
@@ -533,6 +626,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   // Opens the trial in the recording review (src/review.ts listens for it),
   // at the own time clicked in its table.
   const review = (detail: ReviewRequest) => window.dispatchEvent(new CustomEvent("review-trial", { detail }));
+  $("history").addEventListener("change", onIncludeChange);
   $("history").addEventListener("click", (e) => {
     const at = ownVideoRequest(e.target);
     if (at) return review(at);
@@ -569,6 +663,45 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("stats-aborted").addEventListener("change", (e) =>
     setStatsFilter({ include_aborted: (e.target as HTMLInputElement).checked }),
   );
+  $("trend-route").addEventListener("change", (e) =>
+    // A new route has its own references: let the reference fall back.
+    setTrendFilter({ route: (e.target as HTMLSelectElement).value, reference: null }),
+  );
+  $("trend-champion").addEventListener("change", (e) =>
+    setTrendFilter({ champion: parseChampion((e.target as HTMLSelectElement).value) }),
+  );
+  $("trend-n").addEventListener("change", (e) => setTrendFilter({ n: Number((e.target as HTMLSelectElement).value) }));
+  $("trend-reference").addEventListener("change", (e) =>
+    setTrendFilter({ reference: (e.target as HTMLSelectElement).value || null }),
+  );
+  const trendBody = $("trend-body");
+  trendBody.addEventListener("change", onIncludeChange);
+  trendBody.addEventListener("click", (e) => {
+    const target = (e.target as Element).closest<Element>("[data-trial], [data-goto]");
+    const id = target?.getAttribute("data-goto") ?? target?.getAttribute("data-trial");
+    if (id) gotoTrial(Number(id));
+  });
+  trendBody.addEventListener("keydown", (e) => {
+    const point = (e.target as Element).closest<Element>("g[data-trial]");
+    if (point && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      gotoTrial(Number(point.getAttribute("data-trial")));
+    }
+  });
+  trendBody.addEventListener(
+    "toggle",
+    (e) => {
+      const el = e.target as HTMLDetailsElement;
+      if (el.classList.contains("trend-trials")) trendTrialsOpen = el.open;
+    },
+    true,
+  );
+  // The chart is drawn at the section's width.
+  let resizeTimer: number | undefined;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => latest && renderTrend(latest), 100);
+  });
   $("split").addEventListener("click", () => call("manual_split"));
   $("undo").addEventListener("click", () => call("undo_split"));
 

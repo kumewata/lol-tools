@@ -628,6 +628,220 @@ details.loss-check {
   font-weight: 600;
 }
 
+/* A trial left out of the stats and the trend: still listed, greyed out. */
+.excluded-badge,
+.trend-badge {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 400;
+}
+
+/* 集計外 is dashed; ベスト and 最新 are solid, in the text colour (no
+   faster / own-recording colour, DESIGN.md「色」). */
+.excluded-badge {
+  border: 1px dashed var(--muted);
+  color: var(--muted);
+}
+
+.trend-badge {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* The "集計に入れる" switch: the label is the hit area, at least 24px. */
+label.include {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  min-width: 24px;
+  cursor: pointer;
+}
+
+label.include input {
+  margin: 0;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.include-row {
+  margin: 4px 0;
+}
+
+.trend-table td.include-cell {
+  text-align: center;
+}
+
+button.link.trial-no {
+  margin-left: 0;
+  min-height: 24px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+#history details.excluded > summary,
+.trend-table tr.excluded td {
+  color: var(--muted);
+}
+
+.trend-table tr.excluded td.clear {
+  text-decoration: line-through;
+}
+
+/* The trend section: the numbers, the chart, then the tables. */
+.trend-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.trend-tile {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 9em;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.trend-tile strong {
+  font-size: 20px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-tile-label,
+.trend-tile-sub {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-chart-box {
+  margin: 4px 0 0;
+}
+
+.trend-chart {
+  display: block;
+  max-width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-chart .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.trend-chart .tick {
+  fill: var(--muted);
+}
+
+.trend-chart .reference {
+  stroke: var(--ref);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.trend-chart .reference-label {
+  fill: var(--ref);
+}
+
+.trend-chart .line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+/* The focus ring circle below replaces the outline. */
+.trend-chart .point {
+  cursor: pointer;
+  outline: none;
+}
+
+/* Points are hollow; the best is a double circle and the latest a thick
+   ring, all in the text colour, so the focus ring never matches a point. */
+.trend-chart .mark,
+.trend-chart .mark-ring,
+.trend-chart .mark-thick {
+  fill: var(--panel);
+  stroke: var(--fg);
+  stroke-width: 1.5;
+}
+
+.trend-chart .mark-thick {
+  stroke-width: 3.5;
+}
+
+.trend-chart .mark-fill {
+  fill: var(--fg);
+  stroke: none;
+}
+
+/* A larger transparent circle under each point makes it easy to hit. */
+.trend-chart .hit {
+  fill: transparent;
+  stroke: none;
+}
+
+.trend-chart .focus-ring {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 2;
+}
+
+.trend-chart .point:hover .focus-ring {
+  stroke: var(--muted);
+}
+
+.trend-chart .point:focus-visible .focus-ring {
+  stroke: var(--accent);
+}
+
+.trend-chart .point-name {
+  fill: var(--fg);
+  font-size: 12px;
+}
+
+/* Where an excluded trial would be: the grey of 集計外. */
+.trend-chart .excluded-mark {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.trend-segments .count {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* 直近−お手本 is the main column (the delta against the reference). */
+.trend-segments td.primary {
+  font-size: 20px;
+}
+
+.trend-table td.text,
+.trend-table th.text {
+  text-align: left;
+}
+
+.trend-table td.clear {
+  font-weight: 600;
+}
+
+details.trend-trials {
+  margin-top: 12px;
+  border-bottom: none;
+}
+
 /* The guide: a modal over the whole app, opened from the header. */
 .guide-open {
   margin-left: auto;
