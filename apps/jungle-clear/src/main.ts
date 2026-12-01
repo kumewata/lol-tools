@@ -34,7 +34,17 @@ import {
   periodValue,
   statsBody,
 } from "./stats";
-import { type Trend, type TrendFilter, countOptions, segmentTable, trendChart, trendNote, trendTiles, trialTable } from "./trend";
+import {
+  type Trend,
+  type TrendFilter,
+  countOptions,
+  includeSwitch,
+  segmentTable,
+  trendChart,
+  trendNote,
+  trendTiles,
+  trialTable,
+} from "./trend";
 
 // Mirrors the Rust `Snapshot` in src-tauri/src/lib.rs.
 type Reference = {
@@ -142,13 +152,15 @@ function earlyKillNote(t: TrialView): string {
   return `<span class="gap" title="キャンプが湧く前（0:55、グロンプは 1:07）の撃破は、ショップの返金などを撃破と誤検出したもの。その撃破から先は表と集計に入れない">湧く前の撃破 ${t.ignored_kills} 件を除外</span>`;
 }
 
-/** The "集計外" mark and the switch that leaves a finished trial out of the stats and the trend. */
-function excludeControls(t: TrialView): string {
+/** The "集計外" mark in a history entry's summary; the switch is inside the entry. */
+function excludedBadge(t: TrialView): string {
+  return t.excluded ? ` <span class="excluded-badge" title="推移と集計に入れていない">集計外</span>` : "";
+}
+
+/** The "集計に入れる" switch above a finished trial's table in the history. */
+function includeRow(t: TrialView): string {
   if (t.status === "in_progress") return "";
-  const badge = t.excluded ? ` <span class="excluded-badge" title="推移と集計に入れていない">集計外</span>` : "";
-  return `${badge} <button type="button" class="link" data-exclude="${t.excluded ? "0" : "1"}" data-trial="${t.id}" title="${
-    t.excluded ? "推移と集計にまた入れる" : "推移と集計（自己ベスト・平均・ばらつき）から外す。試行と表は残る"
-  }">${t.excluded ? "集計に戻す" : "集計から外す"}</button>`;
+  return `<div class="include-row">${includeSwitch(t.id, t.excluded, { text: "集計に入れる" })}</div>`;
 }
 
 let renderedRouteKey: string | null = null;
@@ -291,8 +303,8 @@ function render(s: Snapshot) {
                 : lacksRecording(t.id)
                   ? ` <span class="no-recording" title="この試行に結び付いた録画が、録画のフォルダに見つからない">録画なし</span>`
                   : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
-            }${excludeControls(t)} <button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button> <button type="button" class="link" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></summary>
-            ${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
+            }${excludedBadge(t)} <button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button> <button type="button" class="link" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></summary>
+            ${includeRow(t)}${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
           </details>`,
         )
         .join("")
@@ -374,9 +386,13 @@ function renderTrend(s: Snapshot) {
   const inHistory = (id: number) => s.history.some((t) => t.id === id);
   const html =
     trend.trials.length === 0
-      ? `<p class="hint">このルートとチャンピオンで完走した試行がない。${trend.early_kills ? `キャンプが湧く前の撃破（誤検出）がある ${trend.early_kills} 件は入れていない。` : ""}</p>`
+      ? `<p class="hint">このルート${filter.champion === "all" ? "" : "とチャンピオン"}で完走した試行がまだない。${
+          filter.champion === "all"
+            ? "練習ツールでこのルートをフルクリアすると、ここに出る。"
+            : "チャンピオンを「すべて」にするか、練習ツールでこのルートをフルクリアすると、ここに出る。"
+        }</p>`
       : `${trendTiles(trend)}${trendNote(trend, filter.n)}<div class="trend-chart-box">${trendChart(trend, width)}</div>${
-          trend.counted ? `<p class="legend">※ 横は記録順の回（下の表の「回」）、縦はクリアタイム。点を押すと、その試行を開く。緑はベスト、青は最新。</p>` : ""
+          trend.counted ? `<p class="legend">横は回、縦はクリアタイム。点を押すと試行を開く。</p>` : ""
         }${segmentTable(trend, camps)}${trialTable(trend, camps, inHistory, trendTrialsOpen)}`;
   if (body.dataset.key !== html) {
     body.innerHTML = html;
@@ -385,15 +401,13 @@ function renderTrend(s: Snapshot) {
 }
 
 /**
- * Handles a click on a "集計から外す / 集計に戻す" button. It can be undone,
- * so it asks nothing. Returns whether the click was one.
+ * Handles a change of a "集計に入れる" switch. It can be undone, so it asks
+ * nothing; unchecked leaves the trial out of the stats and the trend.
  */
-function toggleExcluded(e: Event): boolean {
-  const button = (e.target as Element).closest<HTMLElement>("button[data-exclude]");
-  if (!button) return false;
-  e.preventDefault(); // inside <summary>: do not toggle the entry
-  void call("set_trial_excluded", { trialId: Number(button.dataset.trial), excluded: button.dataset.exclude === "1" });
-  return true;
+function onIncludeChange(e: Event) {
+  const box = e.target as HTMLInputElement;
+  if (box.dataset.include === undefined) return;
+  void call("set_trial_excluded", { trialId: Number(box.dataset.include), excluded: !box.checked });
 }
 
 /** Saves the trend filter with one field changed. */
@@ -612,8 +626,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   // Opens the trial in the recording review (src/review.ts listens for it),
   // at the own time clicked in its table.
   const review = (detail: ReviewRequest) => window.dispatchEvent(new CustomEvent("review-trial", { detail }));
+  $("history").addEventListener("change", onIncludeChange);
   $("history").addEventListener("click", (e) => {
-    if (toggleExcluded(e)) return;
     const at = ownVideoRequest(e.target);
     if (at) return review(at);
     const button = (e.target as HTMLElement).closest<HTMLElement>("button[data-review]");
@@ -661,8 +675,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     setTrendFilter({ reference: (e.target as HTMLSelectElement).value || null }),
   );
   const trendBody = $("trend-body");
+  trendBody.addEventListener("change", onIncludeChange);
   trendBody.addEventListener("click", (e) => {
-    if (toggleExcluded(e)) return;
     const target = (e.target as Element).closest<Element>("[data-trial], [data-goto]");
     const id = target?.getAttribute("data-goto") ?? target?.getAttribute("data-trial");
     if (id) gotoTrial(Number(id));

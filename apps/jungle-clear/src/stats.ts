@@ -91,7 +91,7 @@ export function countLine(stats: Stats, filter: StatsFilter): string {
   const early = stats.early_kills
     ? ` キャンプが湧く前の撃破（誤検出）がある ${stats.early_kills} 件は、その撃破から先を数えない。`
     : "";
-  const excluded = stats.excluded ? ` 「集計から外す」を付けた ${stats.excluded} 件は数えない。` : "";
+  const excluded = stats.excluded ? `集計から外した ${stats.excluded} 件は数えない。` : "";
   return `<p class="hint">完走 ${completed} 件${aborted}を集計。各キャンプの件数は、そのキャンプまで来た試行の数。${early}${excluded}</p>`;
 }
 
