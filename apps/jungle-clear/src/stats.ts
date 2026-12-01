@@ -135,7 +135,7 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
       const count = kill?.count ?? 0;
       const most = i === stats.most_variable;
       return `<tr${most ? " data-most-variable" : ""}>
-        <td class="camp">${CAMP_LABELS[r.camp]}${most ? `<span class="variable-badge">ばらつき最大</span>` : ""}</td>
+        <td class="camp">${CAMP_LABELS[r.camp]}${most ? `<span class="variable-badge" title="ばらつき最大"><span class="wide-only">ばらつき</span>最大</span>` : ""}</td>
         <td>${count}</td>
         <td class="group-start">${kill ? clock(kill.best) : ""}</td>
         <td>${kill ? clock(kill.mean) : ""}</td>

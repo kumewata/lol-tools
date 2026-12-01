@@ -27,9 +27,9 @@ export function referenceListHtml(references: ReferenceItem[], selected: string 
         r.video_url ? "動画あり" : "",
       ].filter(Boolean);
       const id = escape(r.id);
-      return `<li${r.id === selected ? ` class="selected"` : ""}><strong>${escape(r.name)}</strong> ${facts.join(" ・ ")}` +
-        ` <button type="button" class="link" data-reference-edit="edit" data-reference="${id}" title="名前、時刻、動画を直す">直す</button>` +
-        ` <button type="button" class="link danger" data-reference-edit="delete" data-reference="${id}" title="このお手本を消す（確認する）">消す</button></li>`;
+      return `<li${r.id === selected ? ` class="selected"` : ""}><span class="row-main"><strong>${escape(r.name)}</strong> ${facts.join(" ・ ")}</span>` +
+        `<span class="row-actions"><button type="button" class="link" data-reference-edit="edit" data-reference="${id}" title="名前、時刻、動画を直す">直す</button>` +
+        `<button type="button" class="link danger" data-reference-edit="delete" data-reference="${id}" title="このお手本を消す（確認する）">消す</button></span></li>`;
     })
     .join("");
 }
