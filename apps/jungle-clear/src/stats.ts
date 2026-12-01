@@ -133,8 +133,9 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
       const kill = r.kill;
       const segment = r.segment;
       const count = kill?.count ?? 0;
-      return `<tr${i === stats.most_variable ? " data-worst" : ""}>
-        <td class="camp">${CAMP_LABELS[r.camp]}</td>
+      const most = i === stats.most_variable;
+      return `<tr${most ? " data-most-variable" : ""}>
+        <td class="camp">${CAMP_LABELS[r.camp]}${most ? `<span class="variable-badge">ばらつき最大</span>` : ""}</td>
         <td>${count}</td>
         <td class="group-start">${kill ? clock(kill.best) : ""}</td>
         <td>${kill ? clock(kill.mean) : ""}</td>
@@ -142,7 +143,7 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
         ${hasRef ? `<td class="primary">${delta(r.kill_mean_delta)}</td><td>${delta(r.kill_best_delta)}</td>` : ""}
         <td class="group-start">${segment ? seconds(segment.best) : ""}</td>
         <td>${segment ? seconds(segment.mean) : ""}</td>
-        <td${i === stats.most_variable ? ` class="worst"` : ""}>${spread(segment)}</td>
+        <td${most ? ` class="worst"` : ""}>${spread(segment)}</td>
         ${hasRef ? `<td>${delta(r.segment_mean_delta)}</td>` : ""}
         <td class="group-start">${partCell(r.travel, count)}</td>
         <td>${partCell(r.fight, count)}</td>
@@ -162,7 +163,7 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
       <th class="group-start">ベスト</th><th>平均</th><th title="標準偏差。平均からふだんどれだけぶれるか">ばらつき</th>
       ${refHead("平均の撃破時刻がお手本より何秒遅いか（＋が遅れ）", "お手本差（平均）")}
       ${refHead("自己ベストの撃破時刻がお手本より何秒遅いか（＋が遅れ）", "お手本差（ベスト）")}
-      <th class="group-start">ベスト</th><th>平均</th><th title="標準偏差。一番大きいキャンプを赤くする">ばらつき</th>
+      <th class="group-start">ベスト</th><th>平均</th><th title="標準偏差。一番大きいキャンプに「ばらつき最大」を付ける">ばらつき</th>
       ${refHead("平均の区間がお手本の区間より何秒長いか（＋が遅れ）", "お手本差（平均）")}
       <th class="group-start" title="前の撃破から殴り始めまで">移動</th><th title="殴り始めから撃破まで">戦闘</th>
     </tr></thead>

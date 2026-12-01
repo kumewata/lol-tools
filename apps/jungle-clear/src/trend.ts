@@ -174,10 +174,16 @@ export function trendChart(trend: Trend, width: number): string {
   const names: string[] = [];
   const bestP = points.find((p) => p.id === trend.best_id);
   const latestP = points.find((p) => p.id === trend.latest_id);
+  const refY = trend.reference === null ? null : y(trend.reference);
   const name = (p: TrendTrial, text: string, place: "above" | "below") => {
     const px = x(p.number);
     const py = y(p.clear);
-    if (place === "below" && py + 24 > bottom - 4) {
+    // Below the point; when the reference line runs between the point and the
+    // name, the name goes far enough below it that 8px separate the dashes
+    // from the glyphs (about 11px above the baseline).
+    let below = py + 24;
+    if (refY !== null && refY > py && refY < below + 2) below = Math.max(below, refY + 19);
+    if (place === "below" && below > bottom - 4) {
       // Beside the point instead; left of it near the right edge, where the reference's name is.
       const left = px > pad.left + plotW - 60;
       names.push(
@@ -189,7 +195,7 @@ export function trendChart(trend: Trend, width: number): string {
     // A name at the left edge starts at the point's left side, not its centre.
     const nx = anchor === "start" ? px - 8 : anchor === "end" ? px + 8 : px;
     names.push(
-      `<text class="point-name" x="${f(nx)}" y="${f(place === "below" ? py + 24 : py - 13)}" text-anchor="${anchor}">${text}</text>`,
+      `<text class="point-name" x="${f(nx)}" y="${f(place === "below" ? below : py - 13)}" text-anchor="${anchor}">${text}</text>`,
     );
   };
   if (bestP && latestP && bestP === latestP) name(bestP, "ベスト、最新", "below");

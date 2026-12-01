@@ -176,6 +176,17 @@ test("the best's name is below its point, where the line never goes", () => {
   assert.ok(latestNameY < latestY);
 });
 
+test("the best's name clears the reference line just under the best point", () => {
+  // Kiba's case: best 2:41.9, reference 2:41.0; the dashed line ran just above the name.
+  const clears = [161.9, 175.1, 173.1, 171.4, 170.0, 173.1, 168.3, 169.5, 167.2, 166.8];
+  const t = trend({ trials: clears.map((c, i) => trial(i + 1, c)), best_id: 1, latest_id: 10, reference: 161 });
+  const svg = trendChart(t, 900);
+  const refY = Number(svg.match(/class="reference" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"/)?.[1]);
+  const nameY = Number(svg.match(/class="point-name" x="[\d.]+" y="([\d.]+)"[^>]*>ベスト</)?.[1]);
+  // The name's glyphs (about 11px above the baseline at 12px) start at least 8px below the line.
+  assert.ok(nameY - 11 >= refY + 8, `name baseline ${nameY}, reference line ${refY}`);
+});
+
 test("champion names are escaped in the chart", () => {
   const svg = trendChart(trend({ trials: [trial(1, 130, { champion: `<b>"x"` })] }), 600);
   assert.doesNotMatch(svg, /<b>/);

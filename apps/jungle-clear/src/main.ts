@@ -224,7 +224,7 @@ function render(s: Snapshot) {
     ? "練習ツール以外"
     : s.connected
       ? trialsOff
-        ? "接続中・記録オフ"
+        ? "記録オフ"
         : "接続中"
       : "ゲーム待ち";
   $("status").classList.toggle("connected", practice && !trialsOff);
@@ -454,7 +454,12 @@ function renderRecording(r: RecordStatus, trials: boolean) {
   status.title = r.error ?? "";
   status.hidden = text === "";
   status.classList.toggle("recording", r.recording !== null);
-  status.classList.toggle("error", r.recording === null && r.error !== null);
+  const failed = text === "録画できない";
+  status.classList.toggle("failed", failed);
+  // The reason is written out next to the pill, not only in the tooltip.
+  const reason = $("record-reason");
+  reason.textContent = failed ? (r.error ?? "") : "";
+  reason.hidden = !failed;
 }
 
 /** Saves the stats filter with one field changed. */

@@ -71,29 +71,12 @@
   --font-numeric: "Segoe UI", var(--font-ui);
 }
 
-/* Old names, kept as aliases until the colour-role change moves each use to
-   its role token. --ref stays amber until then (it becomes --source-ref). */
 :root {
-  --bg: var(--surface-page);
-  --fg: var(--text);
-  --muted: var(--text-muted);
-  --line: var(--border);
-  --panel: var(--surface-panel);
-  --faster: var(--delta-faster);
-  --slower: var(--delta-slower);
-  --accent: var(--source-own);
-  --ref: #9a5a00;
   font-family: var(--font-ui);
   font-size: var(--text-md);
   line-height: var(--leading-md);
-  color: var(--fg);
-  background: var(--bg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ref: #f0b45c;
-  }
+  color: var(--text);
+  background: var(--surface-page);
 }
 
 /* Everything that shows numbers uses tabular digits from --font-numeric. */
@@ -113,7 +96,7 @@ button.link.trial-no,
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--surface-page);
 }
 
 /* z-index 1 puts the header above the page's content, which stays at level 0
@@ -124,8 +107,8 @@ header {
   gap: 8px 24px;
   align-items: center;
   padding: 8px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-panel);
   position: sticky;
   top: 0;
   z-index: 1;
@@ -169,49 +152,82 @@ header label {
   }
 }
 
-/* As wide as the longest state (接続中・記録オフ), so the clock beside it
-   stays put when the state changes. */
+/* The state of play, DESIGN.md「状態の表示」: a filled pill with words, in
+   status colours only (never the faster / slower ones). It is one of the
+   three things read during play, so it is larger than body text, and as
+   wide as the longest state (練習ツール以外) so the clock beside it stays put. */
 .status {
   box-sizing: border-box;
-  min-width: 9.5em;
-  padding: 2px 8px;
+  min-width: 8.5em;
+  min-height: 28px;
+  padding: 2px 12px;
   border-radius: 999px;
   text-align: center;
-  background: var(--line);
-  color: var(--muted);
+  font-size: var(--text-lg);
+  line-height: 24px;
+  font-weight: 600;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
 }
 
 .status.connected {
-  background: var(--faster);
-  color: var(--panel);
+  background: var(--status-live);
+  color: var(--status-live-text);
 }
 
-/* Recording state next to the switch: red while recording, a red outline
-   when it cannot record (the reason is in the tooltip). */
+.status.other-mode,
+.status.trials-off {
+  background: var(--status-warn);
+  color: var(--status-warn-text);
+}
+
+/* Recording next to the switch: a grey pill with a red ● while recording,
+   an error outline when it cannot record, with the reason written beside it. */
 .record-status {
   padding: 2px 8px;
   border-radius: 999px;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .record-status.recording {
-  background: var(--slower);
-  color: var(--panel);
+  background: var(--surface-sunken);
+  color: var(--text);
 }
 
-.record-status.error {
-  border: 1px solid var(--slower);
-  color: var(--slower);
+.record-status.recording::before {
+  content: "● ";
+  color: var(--status-rec);
 }
 
-.status.other-mode {
-  background: var(--ref);
-  color: var(--panel);
+.record-status.failed {
+  border: 1px solid var(--status-error);
+  color: var(--status-error);
 }
 
-.mode-notice {
+.record-reason {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.record-reason[hidden] {
+  display: none;
+}
+
+/* The bands under the header: a warning (trials off, not the practice tool)
+   or an error, as a left bar and a mark in that colour, text in the text colour. */
+.mode-notice,
+.error {
   margin: 8px 16px 0;
-  color: var(--ref);
+  padding: 8px 12px;
+  border-left: 4px solid var(--status-warn);
+  border-radius: 4px;
+  background: var(--surface-panel);
+  color: var(--text);
+}
+
+.mode-notice::before {
+  content: "⚠︎ ";
+  color: var(--status-warn);
   font-weight: 600;
 }
 
@@ -219,35 +235,24 @@ header label {
   display: none;
 }
 
-/* Trials are off in the practice tool: hard to miss, so practice is not lost. */
-.status.trials-off,
-.mode-notice.trials-off {
-  background: var(--slower);
-  color: var(--panel);
-}
-
-.mode-notice.trials-off {
-  padding: 8px 12px;
-  border-radius: 6px;
-}
-
+/* Trials are off: the current trial is a dashed frame in the warning colour. */
 .trials-paused {
   padding: 16px;
-  border: 2px dashed var(--slower);
+  border: 2px dashed var(--status-warn);
   border-radius: 6px;
-  color: var(--slower);
+  color: var(--text);
   font-weight: 600;
   text-align: center;
 }
 
 label.disabled {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 /* The Riot boilerplate, which must stay readily visible to players. */
 footer.legal {
   padding: 12px 16px 16px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
@@ -297,8 +302,8 @@ main > section#review.wide {
 }
 
 section {
-  background: var(--panel);
-  border: 1px solid var(--line);
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px 16px;
 }
@@ -338,8 +343,8 @@ h2 {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--panel);
-  box-shadow: inset -1px 0 0 var(--line);
+  background: var(--surface-panel);
+  box-shadow: inset -1px 0 0 var(--border);
 }
 
 .table-scroll th.camp {
@@ -373,7 +378,7 @@ th,
 td {
   text-align: right;
   padding: 4px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 
 th:first-child,
@@ -382,23 +387,23 @@ td:first-child {
 }
 
 th {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   font-weight: 400;
 }
 
 .faster {
-  color: var(--faster);
+  color: var(--delta-faster);
 }
 
 .slower {
-  color: var(--slower);
+  color: var(--delta-slower);
   font-weight: 600;
 }
 
 .even {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 /* The cumulative delta is the main number; the per-segment columns support it. */
@@ -408,36 +413,36 @@ td.primary {
 }
 
 th.primary {
-  color: var(--fg);
+  color: var(--text);
   font-weight: 600;
 }
 
 /* Column groups of the split table: 撃破, 殴り始め, 離脱開始, 解釈. */
 th.group {
   text-align: center;
-  color: var(--fg);
+  color: var(--text);
   font-weight: 600;
 }
 
 .group-start {
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--border);
 }
 
 /* Where the own fight start came from (印 / 被弾). */
 .source {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
 
 td.sub {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-sm);
 }
 
 /* A value that could be there but is not; the title says why. */
 .gap {
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: help;
 }
 
@@ -448,7 +453,7 @@ td.sub {
 
 .legend {
   margin: 4px 0 0;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
@@ -471,7 +476,7 @@ td.sub {
   gap: 4px;
   margin: 0;
   padding: 4px 8px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -491,7 +496,7 @@ form > label[hidden] {
 }
 
 details {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
   padding: 4px 0;
 }
 
@@ -500,8 +505,21 @@ summary {
 }
 
 .hint {
-  color: var(--muted);
+  color: var(--text-muted);
   margin: 0 0 4px;
+}
+
+/* The trial picker, the name and お手本にして選ぶ: when they wrap at 800,
+   the button keeps an 8px gap from the row above. */
+#reference-trial-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+#reference-trial-form > label {
+  margin: 0;
 }
 
 /* Where 直す and 順番を直す scroll to: clear of the sticky header (two rows,
@@ -517,7 +535,7 @@ summary {
   gap: 8px;
   margin: 0 0 8px;
   padding: 6px 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
 }
 
@@ -526,8 +544,18 @@ summary {
 }
 
 .error {
-  margin: 8px 16px 0;
-  color: var(--slower);
+  border-left-color: var(--status-error);
+}
+
+.error::before {
+  content: "! ";
+  color: var(--status-error);
+  font-weight: 700;
+}
+
+/* Inside a section the band lines up with the content. */
+section .error {
+  margin: 8px 0 0;
 }
 
 /* Inputs and buttons, DESIGN.md「部品」: inputs on the panel, buttons
@@ -653,14 +681,15 @@ button.link.own-time {
   font-size: inherit;
 }
 
+/* Text and border in the source colour itself, so the border keeps 3:1. */
 button.link.own-time {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--source-own);
+  border-color: var(--source-own);
 }
 
 button.link.ref-time {
-  color: var(--ref);
-  border-color: color-mix(in srgb, var(--ref) 45%, var(--line));
+  color: var(--source-ref);
+  border-color: var(--source-ref);
 }
 
 button.link.ref-time::before {
@@ -675,7 +704,7 @@ button.link.ref-time::before {
   flex-wrap: wrap;
   gap: 8px;
   margin: 8px 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -687,7 +716,7 @@ button.link.ref-time::before {
   position: relative;
   height: 6px;
   margin: 0 0 4px;
-  background: var(--line);
+  background: var(--border);
   border-radius: 3px;
   overflow: hidden;
 }
@@ -696,7 +725,7 @@ button.link.ref-time::before {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: var(--accent);
+  background: var(--source-own);
 }
 
 #review-span-head {
@@ -708,8 +737,9 @@ button.link.ref-time::before {
   background: currentColor;
 }
 
+/* Playing outside the trial: a warning, not "slower than the reference". */
 #review-span.outside #review-span-text {
-  color: var(--slower);
+  color: var(--status-warn);
   font-weight: 600;
 }
 
@@ -718,14 +748,14 @@ button.link.ref-time::before {
 }
 
 #review tr.seekable:hover td {
-  background: var(--bg);
+  background: var(--surface-sunken);
 }
 
 /* The keys and where A / D go, right under the video. */
 .keys {
   margin: 4px 0;
   padding: 6px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
@@ -743,19 +773,19 @@ details.help {
 }
 
 #review tr.now td.camp {
-  border-left-color: var(--accent);
+  border-left-color: var(--source-own);
   font-weight: 600;
 }
 
 #review tr.a-target td.camp {
-  border-left: 4px dashed var(--accent);
+  border-left: 4px dashed var(--source-own);
 }
 
 kbd {
   font: inherit;
   font-size: var(--text-sm);
   padding: 0 4px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 4px;
 }
 
@@ -771,7 +801,7 @@ button.link {
 .no-recording {
   margin-left: 8px;
   font-size: var(--text-sm);
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 #review-nearby {
@@ -782,12 +812,12 @@ button.link {
 /* The segment that lost the most to the reference, and what to check there. */
 /* Mixed into the panel, not transparent, so the sticky camp cell stays opaque. */
 .table-scroll tr[data-worst] td {
-  background: color-mix(in srgb, var(--slower) 12%, var(--panel));
+  background: color-mix(in srgb, var(--delta-slower) 12%, var(--surface-panel));
 }
 
 @media (prefers-color-scheme: dark) {
   .table-scroll tr[data-worst] td {
-    background: color-mix(in srgb, var(--slower) 18%, var(--panel));
+    background: color-mix(in srgb, var(--delta-slower) 18%, var(--surface-panel));
   }
 }
 
@@ -797,7 +827,7 @@ button.link {
 
 .loss-check {
   margin: 0;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-sm);
 }
 
@@ -814,14 +844,27 @@ details.loss-check {
 }
 
 .stats .count {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-sm);
 }
 
-/* The spread of the camp that varies the most. */
+/* The camp that varies the most: my own spread, not a delta against the
+   reference, so no red — a left bar and the words ばらつき最大. */
+.stats tr[data-most-variable] td.camp {
+  box-shadow: inset 4px 0 0 var(--text), inset -1px 0 0 var(--border);
+}
+
 .stats td.worst {
-  color: var(--slower);
   font-weight: 600;
+}
+
+.variable-badge {
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
 }
 
 /* A trial left out of the stats and the trend: still listed, greyed out. */
@@ -838,14 +881,14 @@ details.loss-check {
 /* 集計外 is dashed; ベスト and 最新 are solid, in the text colour (no
    faster / own-recording colour, DESIGN.md「色」). */
 .excluded-badge {
-  border: 1px dashed var(--muted);
-  color: var(--muted);
+  border: 1px dashed var(--text-muted);
+  color: var(--text-muted);
 }
 
 .trend-badge {
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--fg);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+  color: var(--text);
 }
 
 /* The "集計に入れる" switch: the label is the hit area, at least 24px. */
@@ -881,7 +924,7 @@ button.link.trial-no {
 
 #history details.excluded > summary,
 .trend-table tr.excluded td {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .trend-table tr.excluded td.clear {
@@ -902,9 +945,9 @@ button.link.trial-no {
   gap: 2px;
   min-width: 9em;
   padding: 6px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--surface-sunken);
 }
 
 .trend-tile strong {
@@ -914,7 +957,7 @@ button.link.trial-no {
 
 .trend-tile-label,
 .trend-tile-sub {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
@@ -930,27 +973,27 @@ button.link.trial-no {
 }
 
 .trend-chart .grid {
-  stroke: var(--line);
+  stroke: var(--border);
   stroke-width: 1;
 }
 
 .trend-chart .tick {
-  fill: var(--muted);
+  fill: var(--text-muted);
 }
 
 .trend-chart .reference {
-  stroke: var(--ref);
+  stroke: var(--source-ref);
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
 }
 
 .trend-chart .reference-label {
-  fill: var(--ref);
+  fill: var(--source-ref);
 }
 
 .trend-chart .line {
   fill: none;
-  stroke: var(--muted);
+  stroke: var(--text-muted);
   stroke-width: 1.5;
 }
 
@@ -965,8 +1008,8 @@ button.link.trial-no {
 .trend-chart .mark,
 .trend-chart .mark-ring,
 .trend-chart .mark-thick {
-  fill: var(--panel);
-  stroke: var(--fg);
+  fill: var(--surface-panel);
+  stroke: var(--text);
   stroke-width: 1.5;
 }
 
@@ -975,7 +1018,7 @@ button.link.trial-no {
 }
 
 .trend-chart .mark-fill {
-  fill: var(--fg);
+  fill: var(--text);
   stroke: none;
 }
 
@@ -992,7 +1035,7 @@ button.link.trial-no {
 }
 
 .trend-chart .point:hover .focus-ring {
-  stroke: var(--muted);
+  stroke: var(--text-muted);
 }
 
 .trend-chart .point:focus-visible .focus-ring {
@@ -1004,24 +1047,24 @@ button.link.trial-no {
 .trend-chart .point-name,
 .trend-chart .reference-label {
   paint-order: stroke;
-  stroke: var(--panel);
+  stroke: var(--surface-panel);
   stroke-width: 4px;
   stroke-linejoin: round;
 }
 
 .trend-chart .point-name {
-  fill: var(--fg);
+  fill: var(--text);
   font-size: var(--text-xs);
 }
 
 /* Where an excluded trial would be: the grey of 集計外. */
 .trend-chart .excluded-mark {
-  fill: var(--muted);
+  fill: var(--text-muted);
   font-size: var(--text-sm);
 }
 
 .trend-segments .count {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--text-sm);
 }
 
@@ -1046,9 +1089,9 @@ dialog.guide {
   width: min(760px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   padding: 0 20px 20px;
-  color: var(--fg);
-  background: var(--panel);
-  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
   line-height: 1.6;
 }
@@ -1065,8 +1108,8 @@ dialog.guide::backdrop {
   position: sticky;
   top: 0;
   padding: 14px 0 10px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
+  background: var(--surface-panel);
+  border-bottom: 1px solid var(--border);
 }
 
 .guide-head h2 {
@@ -1081,7 +1124,7 @@ dialog.guide::backdrop {
 }
 
 .guide-toc a {
-  color: var(--accent);
+  color: var(--text);
 }
 
 dialog.guide section {
@@ -1094,7 +1137,7 @@ dialog.guide section {
 dialog.guide h3 {
   margin: 24px 0 4px;
   padding-bottom: 2px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 
 dialog.guide h4 {
@@ -1122,7 +1165,7 @@ dialog.guide ol {
 .guide-keys th,
 .guide-keys td {
   padding: 3px 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
 }
@@ -1137,9 +1180,9 @@ dialog.trial-dialog {
   box-sizing: border-box;
   width: min(520px, calc(100vw - 32px));
   padding: 16px 20px;
-  color: var(--fg);
-  background: var(--panel);
-  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
   border-radius: 8px;
   line-height: 1.6;
 }
@@ -1173,7 +1216,7 @@ dialog.trial-dialog label[hidden] {
 
 /* "このルートの試行をすべて消してからルートを消す": it cannot be undone. */
 dialog.trial-dialog label.danger {
-  color: var(--slower);
+  color: var(--delta-slower);
   font-weight: 600;
 }
 
@@ -1187,7 +1230,7 @@ dialog.trial-dialog label.danger {
 .route-list li.selected > strong::after {
   content: "（選択中）";
   font-weight: normal;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 /* The reference form's video for entering times by key. */
