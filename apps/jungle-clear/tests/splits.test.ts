@@ -9,6 +9,8 @@ import {
   OWN_LEAD,
   breakdownLine,
   delta,
+  duration,
+  signed,
   ownSeek,
   routeRows,
   splitTable,
@@ -81,6 +83,16 @@ const killed = (over: Partial<SplitRow> = {}): SplitRow => ({
 const bodyRows = (html: string) => html.split("<tbody>")[1].split("<tr").slice(1);
 const gapTitles = (html: string) => [...html.matchAll(/class="gap" title="([^"]*)"/g)].map((m) => m[1]);
 
+test("deltas always carry a sign, with the minus sign U+2212 and no sign on 0.0", () => {
+  assert.equal(signed(1.24), "+1.2");
+  assert.equal(signed(-0.4), "−0.4");
+  assert.equal(signed(-0.04), "0.0");
+  assert.equal(signed(0), "0.0");
+  assert.equal(delta(-2.5), `<span class="faster">−2.5</span>`);
+  // Seconds in a sentence have a space before the unit (DESIGN.md「時刻と数字の書き方」).
+  assert.equal(duration(0.6), "0.6 秒");
+});
+
 test("only deltas beyond the 0.5 s noise are colored", () => {
   assert.match(delta(0.5), /class="even"/);
   assert.match(delta(-0.5), /class="even"/);
@@ -132,7 +144,7 @@ test("an unsplit worst segment points at the side that lacks the fight start", (
 test("the overall delta is split into travel and fight before the worst segment", () => {
   const rows = [killed({ total_delta: 1 }), killed({ camp: "gromp", total_delta: 7.1 })];
   const line = breakdownLine(rows, { total: 7.1, travel: -0.4, fight: 7.5, unsplit: 0 });
-  assert.equal(line.replace(/<[^>]+>/g, ""), "総合差 +7.1 = 移動 -0.4 / 戦闘 +7.5");
+  assert.equal(line.replace(/<[^>]+>/g, ""), "総合差 +7.1 = 移動 −0.4 / 戦闘 +7.5");
   const html = splitTable(rows, {
     breakdown: { total: 7.1, travel: -0.4, fight: 7.5, unsplit: 0 },
     loss: { index: 1, part: "travel", seconds: 1.1, segment_delta: 2.2 },

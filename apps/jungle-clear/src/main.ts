@@ -15,6 +15,7 @@ import {
   escapeHtml,
   installDetailToggle,
   routeRows,
+  signed,
   splitTable,
 } from "./splits";
 import { refVideoOption, setReference } from "./refplayer";
@@ -136,7 +137,7 @@ function trialLabel(t: TrialView): string {
   return [
     t.champion,
     `最終撃破 ${clock(lastKill(t))}`,
-    last == null ? null : `総合差 ${last > 0 ? "+" : ""}${last.toFixed(1)}`,
+    last == null ? null : `総合差 ${signed(last)}`,
     `殴り始めの印 ${attacks}/${t.kills.length}`,
   ]
     .filter(Boolean)
@@ -304,7 +305,7 @@ function render(s: Snapshot) {
           // The actions sit in the line above 800px; at 800 and below they
           // fold into a "…" menu (a popover) so the line does not wrap.
           return `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}${t.excluded ? ` class="excluded"` : ""}>
-            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${keptKills(t)}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
+            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${keptKills(t)} キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
               lacks ? ` <span class="no-recording" title="この試行に結び付いた録画が、録画のフォルダに見つからない">録画なし</span>` : ""
             }${excludedBadge(t)}<button type="button" class="link row-menu-toggle" data-row-menu="trial-menu-${t.id}" aria-label="この試行の操作" aria-haspopup="menu" aria-expanded="false" title="この試行の操作">…</button><span class="row-menu" id="trial-menu-${t.id}" popover><span class="row-menu-title">${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status]].join(" ・ ")}</span>${review}<button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button><button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></span></summary>
             ${includeRow(t)}${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
@@ -741,7 +742,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     describe: (id) => {
       const t = latest?.history.find((h) => h.id === id);
       return t
-        ? [dateTime(t.started_at_ms), t.champion ?? "チャンピオン不明", STATUS_LABELS[t.status], `${keptKills(t)}キャンプ`, `最終撃破 ${clock(lastKill(t))}`].join(" ・ ")
+        ? [dateTime(t.started_at_ms), t.champion ?? "チャンピオン不明", STATUS_LABELS[t.status], `${keptKills(t)} キャンプ`, `最終撃破 ${clock(lastKill(t))}`].join(" ・ ")
         : "";
     },
     call,

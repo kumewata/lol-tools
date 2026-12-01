@@ -59,14 +59,17 @@ test("champion choices add unknown only when some trial has none, and keep the c
 });
 
 test("one value has no spread", () => {
-  assert.equal(spread({ count: 2, best: 1, mean: 2, sd: 1.44 }), "±1.4秒");
+  // In a table cell the unit is in the head; in a sentence it follows a space.
+  assert.equal(spread({ count: 2, best: 1, mean: 2, sd: 1.44 }), "±1.4");
+  assert.equal(spread({ count: 2, best: 1, mean: 2, sd: 1.44 }, true), "±1.4 秒");
   assert.match(spread({ count: 1, best: 1, mean: 1, sd: null }), /—/);
 });
 
 test("the most variable camp is named and its spread marked", () => {
   const html = statsBody(stats(), filter);
-  assert.match(html, /一番ばらつく区間: <strong>グロンプ<\/strong> ±2\.5秒/);
-  assert.match(html, /<td class="worst">±2\.5秒<\/td>/);
+  assert.match(html, /一番ばらつく区間: <strong>グロンプ<\/strong> ±2\.5 秒/);
+  assert.match(html, /<td class="worst">±2\.5<\/td>/);
+  assert.doesNotMatch(html, /[0-9]秒/);
   // Not the light red of the worst segment (that means slower than the
   // reference): a left bar and the words ばらつき最大 (DESIGN.md「色」).
   assert.doesNotMatch(html, /data-worst/);
@@ -91,7 +94,7 @@ test("reference deltas appear when a reference is selected", () => {
 test("travel and fight say how many trials they come from", () => {
   const rows = [camp({ travel: { count: 2, best: 1, mean: 2, sd: 1 } })];
   const html = statsBody(stats({ rows, most_variable: null }), filter);
-  assert.match(html, /2\.0秒 ±1\.0<span class="count">（2件）<\/span>/);
+  assert.match(html, /2\.0 ±1\.0<span class="count">（2 件）<\/span>/);
 });
 
 test("aborted trials are counted in the header line only when included", () => {

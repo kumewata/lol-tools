@@ -1,6 +1,6 @@
 // The trend section: a route's clear time over its completed trials, the
 // first trials against the latest, and the same per segment.
-import { type Camp, CAMP_LABELS, NOISE, clock, dateTime, delta } from "./splits.ts";
+import { type Camp, CAMP_LABELS, NOISE, cellSeconds, clock, dateTime, delta, signed } from "./splits.ts";
 import type { ChampionFilter } from "./stats.ts";
 
 // Mirrors the Rust types in src-tauri/src/trend.rs and `TrendView` in src-tauri/src/lib.rs.
@@ -56,7 +56,7 @@ function escape(text: string): string {
 }
 
 /** Seconds in a table cell: the unit is in the column head. */
-const secs = (value: number | null) => (value === null ? "" : value.toFixed(1));
+const secs = cellSeconds;
 
 /**
  * A signed change against one's own earlier runs: no faster / slower colour,
@@ -65,8 +65,7 @@ const secs = (value: number | null) => (value === null ? "" : value.toFixed(1));
  */
 export function change(seconds: number | null): string {
   if (seconds === null) return "";
-  const sign = seconds > 0 ? "+" : "";
-  const text = `${sign}${seconds.toFixed(1)}`;
+  const text = signed(seconds);
   return Math.abs(seconds) <= NOISE ? `<span class="even">${text}</span>` : text;
 }
 

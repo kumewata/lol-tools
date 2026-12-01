@@ -141,15 +141,30 @@ export function trialSummaryLabel(t: TrialSummary): string {
   ].join(" ・ ");
 }
 
+/** Seconds in a sentence: "12.3 秒" (DESIGN.md「時刻と数字の書き方」). */
 export function duration(seconds: number | null): string {
-  return seconds === null ? "" : `${seconds.toFixed(1)}秒`;
+  return seconds === null ? "" : `${seconds.toFixed(1)} 秒`;
+}
+
+/** Seconds in a table cell: the unit is in the column head. */
+export function cellSeconds(seconds: number | null): string {
+  return seconds === null ? "" : seconds.toFixed(1);
+}
+
+/**
+ * A difference to one decimal, always signed: "+1.2", "−0.4" (U+2212), and
+ * "0.0" without a sign once it rounds to zero.
+ */
+export function signed(seconds: number): string {
+  const tenths = Math.round(seconds * 10);
+  const sign = tenths > 0 ? "+" : tenths < 0 ? "−" : "";
+  return `${sign}${(Math.abs(tenths) / 10).toFixed(1)}`;
 }
 
 export function delta(seconds: number | null): string {
   if (seconds === null) return "";
   const cls = seconds > NOISE ? "slower" : seconds < -NOISE ? "faster" : "even";
-  const sign = seconds > 0 ? "+" : "";
-  return `<span class="${cls}">${sign}${seconds.toFixed(1)}</span>`;
+  return `<span class="${cls}">${signed(seconds)}</span>`;
 }
 
 export function escapeHtml(text: string): string {
@@ -362,9 +377,9 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
       const startDelta = (value: number | null, mark = "") =>
         reached && ref && refStarts ? cell(value === null ? null : `${delta(value)}${mark}`, [ownGap, refGap]) : "";
       const differ = sourcesDiffer(r) ? DIFFERENT_SOURCES : "";
-      const ownPart = (value: number | null) => (reached ? cell(value === null ? null : duration(value), [ownGap]) : "");
+      const ownPart = (value: number | null) => (reached ? cell(value === null ? null : cellSeconds(value), [ownGap]) : "");
       const refPart = (value: number | null) =>
-        ref && refStarts ? cell(value === null ? null : duration(value), [refGap]) : "";
+        ref && refStarts ? cell(value === null ? null : cellSeconds(value), [refGap]) : "";
       const previous = i > 0 ? rows[i - 1] : null;
       const at = options.refVideo ? rowSeconds(r, options.refVideo.offset) : { kill: null, start: null };
       const refKill = ref ? refVideoLink(clock(r.ref_kill), at.kill, "撃破の 5 秒前") : "";
@@ -374,7 +389,7 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
       const actual = !reached
         ? ""
         : previous
-          ? cell(r.actual_travel === null ? null : duration(r.actual_travel), [previous.leave === null && "previous_leave", ownGap])
+          ? cell(r.actual_travel === null ? null : cellSeconds(r.actual_travel), [previous.leave === null && "previous_leave", ownGap])
           : cell(null, ["first"]);
       return `<tr${options.rowAttrs ? ` ${options.rowAttrs(r)}` : ""}${i === options.loss?.index ? " data-worst" : ""}>
         <td class="camp">${CAMP_LABELS[r.camp]}</td>
@@ -388,13 +403,13 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
         <td class="group-start">${delta(r.segment_delta)}</td>
         <td>${startDelta(r.travel_delta, differ)}</td>
         <td>${startDelta(r.fight_delta, differ)}</td>
-        <td class="detail group-start sub">${duration(r.segment)}</td>
+        <td class="detail group-start sub">${cellSeconds(r.segment)}</td>
         <td class="detail sub">${ownPart(r.travel)}</td>
         <td class="detail sub">${ownPart(r.fight)}</td>
-        <td class="detail sub">${duration(r.ref_segment)}</td>
+        <td class="detail sub">${cellSeconds(r.ref_segment)}</td>
         <td class="detail sub">${refPart(r.ref_travel)}</td>
         <td class="detail sub">${refPart(r.ref_fight)}</td>
-        <td class="detail sub">${reached ? cell(r.overlap === null ? null : duration(r.overlap), ["leave"]) : ""}</td>
+        <td class="detail sub">${reached ? cell(r.overlap === null ? null : cellSeconds(r.overlap), ["leave"]) : ""}</td>
         <td class="detail sub">${actual}</td>
       </tr>`;
     })
