@@ -306,7 +306,7 @@ function render(s: Snapshot) {
           return `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}${t.excluded ? ` class="excluded"` : ""}>
             <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${keptKills(t)}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
               lacks ? ` <span class="no-recording" title="この試行に結び付いた録画が、録画のフォルダに見つからない">録画なし</span>` : ""
-            }${excludedBadge(t)}<button type="button" class="link row-menu-toggle" data-row-menu="trial-menu-${t.id}" aria-label="この試行の操作" title="この試行の操作">…</button><span class="row-menu" id="trial-menu-${t.id}" popover>${review}<button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button><button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></span></summary>
+            }${excludedBadge(t)}<button type="button" class="link row-menu-toggle" data-row-menu="trial-menu-${t.id}" aria-label="この試行の操作" aria-haspopup="menu" aria-expanded="false" title="この試行の操作">…</button><span class="row-menu" id="trial-menu-${t.id}" popover><span class="row-menu-title">${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status]].join(" ・ ")}</span>${review}<button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button><button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></span></summary>
             ${includeRow(t)}${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
           </details>`;
         })
@@ -675,6 +675,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     "toggle",
     (e) => {
       const el = e.target as HTMLDetailsElement;
+      // Only the trial entries; the "…" menus and nested folds fire toggle too.
+      if (!(el instanceof HTMLDetailsElement) || !el.dataset.id) return;
       const id = Number(el.dataset.id);
       if (el.open) openTrials.add(id);
       else openTrials.delete(id);
@@ -687,12 +689,35 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("history").addEventListener("change", onIncludeChange);
   // The "…" menu of a history entry (800px and below): open it without
   // toggling the entry, and close it once one of its actions is chosen.
+  // Pressing "…" while its menu is open closes it on pointerdown (light
+  // dismiss); remember that, so the click does not open it again.
+  $("history").addEventListener(
+    "pointerdown",
+    (e) => {
+      const toggle = (e.target as HTMLElement).closest<HTMLElement>("button[data-row-menu]");
+      if (toggle) toggle.dataset.wasOpen = String(!!document.getElementById(toggle.dataset.rowMenu!)?.matches(":popover-open"));
+    },
+    true,
+  );
+  // `toggle` does not bubble: keep "…"'s aria-expanded in step with its menu.
+  $("history").addEventListener(
+    "toggle",
+    (e) => {
+      const menu = e.target as HTMLElement;
+      if (!menu.classList?.contains("row-menu")) return;
+      const open = menu.matches(":popover-open");
+      $("history").querySelector(`button[data-row-menu="${menu.id}"]`)?.setAttribute("aria-expanded", String(open));
+    },
+    true,
+  );
   $("history").addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
     const toggle = target.closest<HTMLElement>("button[data-row-menu]");
     if (toggle) {
       e.preventDefault();
-      document.getElementById(toggle.dataset.rowMenu!)?.togglePopover();
+      const wasOpen = toggle.dataset.wasOpen === "true";
+      delete toggle.dataset.wasOpen;
+      if (!wasOpen) document.getElementById(toggle.dataset.rowMenu!)?.togglePopover();
       return;
     }
     const menu = target.closest<HTMLElement>(".row-menu");

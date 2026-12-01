@@ -970,6 +970,18 @@ button.link {
   color: var(--text);
 }
 
+/* Which trial the menu is for, since it opens in the middle of the window.
+   In the line (above 800px) the summary already says it. */
+.row-menu-title {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.row-menu:not(:popover-open) .row-menu-title {
+  display: none;
+}
+
 @media (max-width: 800px) {
   .row-menu-toggle {
     display: inline-flex;
@@ -1007,14 +1019,24 @@ button.link.ref-time:focus-visible {
   padding-left: 1.25rem;
 }
 
-/* The segment that lost the most to the reference, and what to check there. */
-/* Mixed into the panel, not transparent, so the sticky camp cell stays opaque. */
+/* The segment that lost the most to the reference, and what to check there.
+   Only the sticky camp cell is opaque (mixed into the panel), so the columns
+   scrolling under it stay hidden; the other cells are see-through, so the
+   table's right-edge shadow shows on this row too. */
 .table-scroll tr[data-worst] td {
+  background: color-mix(in srgb, var(--delta-slower) 12%, transparent);
+}
+
+.table-scroll tr[data-worst] td.camp {
   background: color-mix(in srgb, var(--delta-slower) 12%, var(--surface-panel));
 }
 
 @media (prefers-color-scheme: dark) {
   .table-scroll tr[data-worst] td {
+    background: color-mix(in srgb, var(--delta-slower) 18%, transparent);
+  }
+
+  .table-scroll tr[data-worst] td.camp {
     background: color-mix(in srgb, var(--delta-slower) 18%, var(--surface-panel));
   }
 }
