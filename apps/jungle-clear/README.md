@@ -3,6 +3,7 @@
 ジャングルのフルクリアをキャンプごとのスプリットで計測し、お手本と比べる練習アプリ。
 旧名は Jungle Clear である（ディレクトリ名 `apps/jungle-clear` とワークフロー名 `jungle-clear` は旧名のまま）。
 仕様はオーナーの Claude Docs「LoLジャングル フルクリア練習アプリ 仕様」にある。
+画面の作り方と、機能の PR で見る UI/UX の項目は [DESIGN.md](DESIGN.md) にある。
 
 計測するのは練習ツール（Live Client Data API の `gameData.gameMode` が `PRACTICETOOL`）のときだけである。
 ランク戦や通常戦などほかのモードでは何も記録せず（画面の録画もしない）、上部に「練習ツール以外」と出す。
