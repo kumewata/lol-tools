@@ -111,7 +111,9 @@ function open(opts: Options, action: "rename" | "delete", id: string) {
     ok.disabled = locks.delete !== null || locks.deleteTrials > 0;
   }
   $<HTMLDialogElement>("route-dialog").showModal();
+  // Renaming starts in the name field; deleting starts on キャンセル (DESIGN.md「ダイアログ」).
   if (action === "rename") $<HTMLInputElement>("route-dialog-name").select();
+  else $<HTMLButtonElement>("route-dialog-cancel").focus();
 }
 
 async function confirm(opts: Options) {

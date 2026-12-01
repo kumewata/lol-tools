@@ -168,25 +168,34 @@ export function trendChart(trend: Trend, width: number): string {
       return `<g class="point" data-trial="${p.id}" tabindex="0" role="button" aria-label="${escape(label)}"><title>${escape(label)}。押すとこの試行を開く</title><circle class="hit" cx="${cx}" cy="${cy}" r="12"/><circle class="focus-ring" cx="${cx}" cy="${cy}" r="${best ? 12 : 10}"/>${shape}</g>`;
     })
     .join("");
-  // Names of the special points, above them (below when they would collide).
+  // Names of the special points. The best is the lowest point, so the line
+  // only rises from it: its name goes below (right of it when that would
+  // reach the x axis). The latest's name goes above unless that leaves the plot.
   const names: string[] = [];
   const bestP = points.find((p) => p.id === trend.best_id);
   const latestP = points.find((p) => p.id === trend.latest_id);
-  const name = (p: TrendTrial, text: string, below: boolean) => {
+  const name = (p: TrendTrial, text: string, place: "above" | "below") => {
     const px = x(p.number);
+    const py = y(p.clear);
+    if (place === "below" && py + 24 > bottom - 4) {
+      // Beside the point instead; left of it near the right edge, where the reference's name is.
+      const left = px > pad.left + plotW - 60;
+      names.push(
+        `<text class="point-name" x="${f(left ? px - 12 : px + 12)}" y="${f(py + 4)}" text-anchor="${left ? "end" : "start"}">${text}</text>`,
+      );
+      return;
+    }
     const anchor = px > pad.left + plotW - 30 ? "end" : px < pad.left + 30 ? "start" : "middle";
     // A name at the left edge starts at the point's left side, not its centre.
     const nx = anchor === "start" ? px - 8 : anchor === "end" ? px + 8 : px;
-    const py = below ? y(p.clear) + 24 : y(p.clear) - 13;
-    names.push(`<text class="point-name" x="${f(nx)}" y="${f(py)}" text-anchor="${anchor}">${text}</text>`);
+    names.push(
+      `<text class="point-name" x="${f(nx)}" y="${f(place === "below" ? py + 24 : py - 13)}" text-anchor="${anchor}">${text}</text>`,
+    );
   };
-  if (bestP && latestP && bestP === latestP) name(bestP, "ベスト、最新", false);
+  if (bestP && latestP && bestP === latestP) name(bestP, "ベスト、最新", "below");
   else {
-    if (bestP) name(bestP, "ベスト", false);
-    if (latestP) {
-      const near = bestP && Math.abs(x(bestP.number) - x(latestP.number)) < 56 && Math.abs(y(bestP.clear) - y(latestP.clear)) < 24;
-      name(latestP, "最新", Boolean(near) || y(latestP.clear) - 13 < pad.top - 8);
-    }
+    if (bestP) name(bestP, "ベスト", "below");
+    if (latestP) name(latestP, "最新", y(latestP.clear) - 13 < pad.top - 8 ? "below" : "above");
   }
   return `<svg class="trend-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="クリアタイムの推移">
     ${yTicks.join("")}${xTicks.join("")}
@@ -288,7 +297,7 @@ export function segmentTable(trend: Trend, routeCamps: Camp[]): string {
     n === 0
       ? ""
       : hasRef
-        ? `<p class="legend">どの差も 0.5 秒以下は誤差として灰色。赤と緑は直近−お手本だけで、最初からは自分どうしの差なので色を付けない。</p>`
+        ? `<p class="legend">どの差も 0.5 秒以下は誤差として灰色。赤と緑は「直近−お手本」だけで、「最初から」は自分どうしの差なので色を付けない。</p>`
         : `<p class="legend">0.5 秒以下は誤差として灰色。</p>`;
   return `<h3>区間ごとの変化</h3>${nextSegment(trend, routeCamps)}<div class="table-scroll"><table class="trend-segments">
     <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${legend}`;

@@ -164,6 +164,18 @@ test("the reference's name is right of the plot and points keep off the y axis",
   assert.ok(labelX < 600);
 });
 
+test("the best's name is below its point, where the line never goes", () => {
+  const t = trend({ trials: [trial(1, 117.5), trial(2, 130), trial(3, 128)], best_id: 1, latest_id: 3, reference: 117 });
+  const svg = trendChart(t, 600);
+  const pointY = Number(svg.match(/data-trial="1"[^]*?class="hit" cx="[\d.]+" cy="([\d.]+)"/)?.[1]);
+  const nameY = Number(svg.match(/class="point-name" x="[\d.]+" y="([\d.]+)"[^>]*>ベスト</)?.[1]);
+  assert.ok(nameY > pointY, `name at ${nameY}, point at ${pointY}`);
+  // The latest's name stays above its point.
+  const latestY = Number(svg.match(/data-trial="3"[^]*?class="hit" cx="[\d.]+" cy="([\d.]+)"/)?.[1]);
+  const latestNameY = Number(svg.match(/class="point-name" x="[\d.]+" y="([\d.]+)"[^>]*>最新</)?.[1]);
+  assert.ok(latestNameY < latestY);
+});
+
 test("champion names are escaped in the chart", () => {
   const svg = trendChart(trend({ trials: [trial(1, 130, { champion: `<b>"x"` })] }), 600);
   assert.doesNotMatch(svg, /<b>/);
@@ -189,7 +201,7 @@ test("segments put own values, the reference, then the deltas, with the referenc
 test("the segment legend says both deltas grey out at 0.5 s and only the reference delta is coloured", () => {
   assert.match(
     segmentTable(withRef(), [...camps]),
-    /<p class="legend">どの差も 0\.5 秒以下は誤差として灰色。赤と緑は直近−お手本だけで、最初からは自分どうしの差なので色を付けない。<\/p>/,
+    /<p class="legend">どの差も 0\.5 秒以下は誤差として灰色。赤と緑は「直近−お手本」だけで、「最初から」は自分どうしの差なので色を付けない。<\/p>/,
   );
   // Without a reference there is no coloured column to tell apart.
   assert.match(segmentTable(trend(), [...camps]), /<p class="legend">0\.5 秒以下は誤差として灰色。<\/p>/);
