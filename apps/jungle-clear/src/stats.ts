@@ -86,22 +86,20 @@ function partCell(s: Summary | null, of: number): string {
   return `${cellSeconds(s.mean)}${sd}<span class="count">（${s.count} 件）</span>`;
 }
 
-/** Whose trials are counted, in words. */
+/**
+ * Whose trials are counted, in one or two sentences (DESIGN.md 原則 6): the
+ * period and the counts, then what is left out. How "last N" counts and what
+ * a camp's count means are in the guide.
+ */
 export function countLine(stats: Stats, filter: StatsFilter): string {
   const completed = stats.trials - stats.aborted;
+  const period =
+    typeof filter.period !== "string" ? `直近 ${filter.period.last} 回の` : filter.period === "today" ? "今日の" : "";
   const aborted = filter.include_aborted ? `、中断 ${stats.aborted} 件（到達したキャンプまで）` : "";
-  const early = stats.early_kills
-    ? `キャンプが湧く前の撃破（誤検出）がある ${stats.early_kills} 件は、その撃破から先を数えない。`
-    : "";
-  const excluded = stats.excluded ? `集計から外した ${stats.excluded} 件は数えない。` : "";
-  return `<p class="hint">完走 ${completed} 件${aborted}を集計。各キャンプの件数は、そのキャンプまで来た試行の数。${early}${excluded}</p>`;
-}
-
-/** What "last N" counts from, which depends on the aborted switch. */
-export function periodNote(filter: StatsFilter): string {
-  if (typeof filter.period === "string") return "";
-  const from = filter.include_aborted ? "完走と中断を合わせた試行" : "完走した試行";
-  return `直近 ${filter.period.last} 回は、${from}の新しい方から数える。湧く前の撃破しかない試行（有効な撃破が 0 の試行）は数に入らない。`;
+  const excluded = stats.excluded ? `集計から外した ${stats.excluded} 件は数え` : "";
+  const early = stats.early_kills ? `湧く前の撃破（誤検出）がある ${stats.early_kills} 件は、その撃破から先を数えない。` : "";
+  const left = excluded && early ? `${excluded}ず、${early}` : excluded ? `${excluded}ない。` : early;
+  return `<p class="hint">${period}完走 ${completed} 件${aborted}を集計。${left}</p>`;
 }
 
 /**
@@ -133,7 +131,7 @@ function variableLine(stats: Stats): string {
 
 export function statsBody(stats: Stats, filter: StatsFilter): string {
   if (stats.trials === 0) {
-    return `<p class="hint">絞り込みに合う${filter.include_aborted ? "" : "完走した"}試行がない。${periodNote(filter)}</p>`;
+    return `<p class="hint">絞り込みに合う${filter.include_aborted ? "" : "完走した"}試行がない（絞り込みを変えるか、練習ツールでフルクリアすると出る）。</p>`;
   }
   const hasRef = stats.rows.some((r) => r.ref_kill !== null);
   const body = stats.rows
@@ -160,11 +158,10 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
     })
     .join("");
   const refHead = (title: string, label: string) => (hasRef ? `<th title="${title}">${label}</th>` : "");
-  const note = periodNote(filter);
-  return `${totalTiles(stats.rows, hasRef)}${variableLine(stats)}${countLine(stats, filter)}${note ? `<p class="hint">${note}</p>` : ""}<div class="table-scroll"><table class="stats">
+  return `${totalTiles(stats.rows, hasRef)}${variableLine(stats)}${countLine(stats, filter)}<div class="table-scroll"><table class="stats">
     <thead><tr>
       <th rowspan="2" class="camp">キャンプ</th>
-      <th rowspan="2" title="このキャンプを倒した試行の数">件数</th>
+      <th rowspan="2" title="このキャンプまで来て倒した試行の数">件数</th>
       <th colspan="${hasRef ? 5 : 3}" class="group group-start" title="試行の開始からの撃破時刻">撃破（累計）</th>
       <th colspan="${hasRef ? 4 : 3}" class="group group-start" title="前の撃破（1 つ目はキャンプの出現）からこのキャンプの撃破まで">区間</th>
       <th colspan="2" class="group group-start" title="殴り始めのある試行だけで出す。括弧は件数">移動・戦闘（平均 ± ばらつき）</th>
@@ -178,5 +175,5 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
     </tr></thead>
     <tbody>${body}</tbody>
   </table></div>
-  <p class="legend">※ ばらつきは標準偏差（秒）。平均 ± ばらつきの幅に、だいたい 3 回に 2 回が入る。累計のばらつきは前のキャンプの分も積み上がるので、キャンプごとの安定は区間のばらつきで見る。</p>`;
+  <p class="legend">※ ばらつきは標準偏差で、平均 ± ばらつきにだいたい 3 回に 2 回が入る。キャンプごとの安定は区間のばらつきで見る。</p>`;
 }

@@ -10,7 +10,7 @@ import {
   championValue,
   parseChampion,
   parsePeriod,
-  periodNote,
+  countLine,
   periodValue,
   spread,
   statsBody,
@@ -111,12 +111,13 @@ test("aborted trials are counted in the header line only when included", () => {
   assert.match(statsBody(stats({ trials: 0 }), filter), /完走した試行がない/);
 });
 
-test("last N says whether it counts aborted trials", () => {
-  assert.equal(periodNote(filter), "");
-  assert.match(periodNote({ ...filter, period: { last: 10 } }), /直近 10 回は、完走した試行の新しい方から/);
-  assert.match(periodNote({ ...filter, period: { last: 10 }, include_aborted: true }), /完走と中断を合わせた試行/);
-  assert.match(periodNote({ ...filter, period: { last: 10 }, include_aborted: true }), /湧く前の撃破しかない試行（有効な撃破が 0 の試行）は数に入らない/);
-  assert.match(statsBody(stats(), { ...filter, period: { last: 10 } }), /直近 10 回は/);
+test("the count line names the period in one or two sentences (the details are in the guide)", () => {
+  assert.equal(countLine(stats(), filter), `<p class="hint">完走 3 件を集計。</p>`);
+  assert.match(countLine(stats(), { ...filter, period: { last: 10 } }), /^<p class="hint">直近 10 回の完走 3 件を集計。/);
+  assert.match(countLine(stats(), { ...filter, period: "today" }), /^<p class="hint">今日の完走 3 件を集計。/);
+  const both = countLine(stats({ excluded: 1, early_kills: 2 }), filter);
+  assert.equal(both, `<p class="hint">完走 3 件を集計。集計から外した 1 件は数えず、湧く前の撃破（誤検出）がある 2 件は、その撃破から先を数えない。</p>`);
+  assert.equal(both.match(/。/g)?.length, 2);
 });
 
 test("trials with a kill before its camp spawned are named", () => {

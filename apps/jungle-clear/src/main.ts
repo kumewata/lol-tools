@@ -23,6 +23,7 @@ import { anchorLabel, parseClock, videoClock } from "./refvideo";
 import { installCapture, resetCapture } from "./captureui";
 import { installTrialEdit } from "./trialedit";
 import { saveThenReset } from "./form";
+import { errorMessage } from "./errors";
 import { deleteNote, referenceListHtml } from "./referenceedit";
 import { type Route, type RouteUse, installRouteEdit, routeListHtml, routeLocks } from "./routeedit";
 import { type ReviewRequest, lacksRecording, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
@@ -152,7 +153,7 @@ function keptKills(t: TrialView): number {
 /** Says why a trial's table stops early: a kill recorded before its camp spawned. */
 function earlyKillNote(t: TrialView): string {
   if (t.ignored_kills === 0) return "";
-  return `<span class="gap" title="キャンプが湧く前（0:55、グロンプは 1:07）の撃破は、ショップの返金などを撃破と誤検出したもの。その撃破から先は表と集計に入れない">湧く前の撃破 ${t.ignored_kills} 件を除外</span>`;
+  return `<span class="gap" title="キャンプが湧く前（0:55、グロンプは 1:07）の撃破 ${t.ignored_kills} 件は、ショップの返金などを撃破と誤検出したもの。その撃破から先は表と集計に入れない">誤検出を除外</span>`;
 }
 
 /** The "集計外" mark in a history entry's summary; the switch is inside the entry. */
@@ -305,7 +306,7 @@ function render(s: Snapshot) {
           // The actions sit in the line above 800px; at 800 and below they
           // fold into a "…" menu (a popover) so the line does not wrap.
           return `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}${t.excluded ? ` class="excluded"` : ""}>
-            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${keptKills(t)} キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
+            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], t.status === "completed" ? "" : `${keptKills(t)} キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
               lacks ? ` <span class="no-recording" title="この試行に結び付いた録画が、録画のフォルダに見つからない">録画なし</span>` : ""
             }${excludedBadge(t)}<button type="button" class="link row-menu-toggle" data-row-menu="trial-menu-${t.id}" aria-label="この試行の操作" aria-haspopup="menu" aria-expanded="false" title="この試行の操作">…</button><span class="row-menu" id="trial-menu-${t.id}" popover><span class="row-menu-title">${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status]].join(" ・ ")}</span>${review}<button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button><button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></span></summary>
             ${includeRow(t)}${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
@@ -397,10 +398,10 @@ function renderTrend(s: Snapshot) {
   const inHistory = (id: number) => s.history.some((t) => t.id === id);
   const html =
     trend.trials.length === 0
-      ? `<p class="hint">このルート${filter.champion === "all" ? "" : "とチャンピオン"}で完走した試行がまだない。${
+      ? `<p class="hint">${
           filter.champion === "all"
-            ? "練習ツールでこのルートをフルクリアすると、ここに出る。"
-            : "チャンピオンを「すべて」にするか、練習ツールでこのルートをフルクリアすると、ここに出る。"
+            ? "このルートで完走した試行がまだない（練習ツールでフルクリアすると出る）。"
+            : "このルートとチャンピオンで完走した試行がまだない（チャンピオンを「すべて」にすると、ほかの試行も出る）。"
         }</p>`
       : `${trendTiles(trend)}${trendNote(trend, filter.n)}<div class="trend-chart-box">${trendChart(trend, width)}</div>${
           trend.counted ? `<p class="legend">横は回、縦はクリアタイム。点を押すと試行を開く。</p>` : ""
@@ -484,7 +485,7 @@ async function call(command: string, args: Record<string, unknown> = {}): Promis
     $("error").hidden = true;
     return true;
   } catch (err) {
-    $("error").textContent = String(err);
+    $("error-text").textContent = errorMessage(command, err);
     $("error").hidden = false;
     return false;
   }
@@ -584,6 +585,9 @@ function renderRoutes(s: Snapshot) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   installDetailToggle();
+  $("error-close").addEventListener("click", () => {
+    $("error").hidden = true;
+  });
   const guide = $<HTMLDialogElement>("guide");
   $("guide-open").addEventListener("click", () => guide.showModal());
   $("guide-close").addEventListener("click", () => guide.close());

@@ -78,7 +78,7 @@ const CHECKS = {
   fight: "スキル順・使い忘れ／AA キャンセル・リセット／スマイトのタイミング／立ち位置・まとめ方／レベルやアイテムの違い",
 };
 const LEGEND =
-  "色は 0.5 秒を超える差だけ（赤 = お手本より遅い、緑 = 速い）。0.5 秒以下は誤差として灰色にする。殴り始めは、印（A）がなければ被弾開始で代用しているので約 0.7 秒遅れる。";
+  "赤はお手本より遅い、緑は速い差で、0.5 秒以下は誤差として灰色。殴り始めは、印（A）がなければ被弾開始で代用するので約 0.7 秒遅れる。";
 
 export const CAMP_LABELS: Record<Camp, string> = {
   blue: "青バフ",
@@ -191,7 +191,7 @@ export function escapeHtml(text: string): string {
 type Gap = "own_start" | "ref_start" | "leave" | "previous_leave" | "first";
 const GAP_TITLES: Record<Gap, string> = {
   own_start: "自分の殴り始めがない（被弾を検知できなかった）。録画で A を打つと出る",
-  ref_start: "お手本にこのキャンプの殴り始めがない。お手本の編集で入れると出る",
+  ref_start: "お手本にこのキャンプの殴り始めがない。お手本の一覧の「直す」で入れると出る",
   leave: "離脱開始の印がない。録画で D を打つと出る",
   previous_leave: "前のキャンプに離脱開始の印がない。録画で D を打つと出る",
   first: "1 つ目のキャンプには前のキャンプがない",
@@ -284,24 +284,28 @@ export function deltaSummary(rows: SplitRow[]): string {
   return latest ? `${latest.label} ${delta(latest.seconds)}` : "";
 }
 
-/** "総合差 +7.1 = 移動 -0.4 / 戦闘 +7.5": where the overall delta went, before naming one segment. */
+/**
+ * "総合差の内訳: 移動 −0.4 / 戦闘 +7.5": where the delta went, before naming one
+ * segment. The heading above (the trial's title or summary) already shows the
+ * delta itself, so it is not repeated here.
+ */
 export function breakdownLine(rows: SplitRow[], b: Breakdown | null | undefined): string {
   const latest = latestDelta(rows);
   if (!b || !latest) return "";
-  const head = `${latest.label} ${delta(b.total)}`;
+  const head = `${latest.label}の内訳:`;
   if (!rows.some((r) => r.travel_delta !== null)) {
-    return `<p class="breakdown">${head}（殴り始めがないので移動/戦闘には分けられない）</p>`;
+    return `<p class="breakdown">${head} 殴り始めがないので、移動と戦闘には分けられない</p>`;
   }
   const parts = [`移動 ${delta(b.travel)}`, `戦闘 ${delta(b.fight)}`];
   if (Math.abs(b.unsplit) >= 0.05) parts.push(`分けられない区間 ${delta(b.unsplit)}`);
-  return `<p class="breakdown">${head} = ${parts.join(" / ")}</p>`;
+  return `<p class="breakdown">${head} ${parts.join(" / ")}</p>`;
 }
 
 /** Why the worst segment cannot be split, and what would split it. */
 function unsplitReason(row: SplitRow): string {
   const why = [];
   if (row.hit === null) why.push("自分の殴り始めがない。録画で印 A を打つと分けられる");
-  if (row.ref_hit === null) why.push("お手本にこのキャンプの殴り始めがない。お手本の編集で殴り始めを入れると分けられる");
+  if (row.ref_hit === null) why.push("お手本にこのキャンプの殴り始めがない。お手本の一覧の「直す」で殴り始めを入れると分けられる");
   return `移動/戦闘は分けられない（${why.join("。")}）`;
 }
 
@@ -430,7 +434,7 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
     .join("");
   const noRefStarts =
     hasRef && !refStarts
-      ? `<p class="hint">お手本に殴り始めがないので、殴り始めの累計差と移動差・戦闘差は出ない（お手本の編集で殴り始めを入れると出る）</p>`
+      ? `<p class="hint">お手本に殴り始めがないので、殴り始めの累計差と移動差・戦闘差は出ない（お手本の一覧の「直す」で殴り始めを入れると出る）</p>`
       : "";
   return `${breakdownLine(rows, options.breakdown)}${lossLine(rows, options)}${noRefStarts}<div class="table-scroll"><table>
     <thead><tr>

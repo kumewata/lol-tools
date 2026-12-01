@@ -678,6 +678,25 @@ section .error {
   margin: 8px 0 0;
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
+/* The page's error band: the message, then 閉じる at the right. */
+.error-band {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.error-band[hidden] {
+  display: none;
+}
+
+.error-band #error-text {
+  flex: 1 1 auto;
+}
+
 /* Inputs and buttons, DESIGN.md「部品」: inputs on the panel, buttons
    secondary by default; .primary for the one main action of a group,
    .danger for 消す (filled only on the confirm dialog's button). */
@@ -1420,7 +1439,7 @@ dialog.trial-dialog label[hidden] {
   display: none;
 }
 
-/* "このルートの試行をすべて消してからルートを消す": it cannot be undone. */
+/* "このルートの試行 N 件もすべて消します": it cannot be undone. */
 dialog.trial-dialog label.danger {
   color: var(--delta-slower);
   font-weight: 600;

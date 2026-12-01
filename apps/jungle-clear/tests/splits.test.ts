@@ -133,18 +133,19 @@ test("each missing value says which side lacks what", () => {
 test("an unsplit worst segment points at the side that lacks the fight start", () => {
   const rows = [killed({ ref_hit: null, ref_travel: null, ref_fight: null, hit_delta: null, travel_delta: null, fight_delta: null })];
   const html = splitTable(rows, { loss: { index: 0, part: "segment", seconds: 2, segment_delta: 2 } });
-  assert.match(html, /お手本の編集で殴り始めを入れると分けられる/);
+  assert.match(html, /お手本の一覧の「直す」で殴り始めを入れると分けられる/);
   assert.doesNotMatch(html, /印 A を打つと分けられる/);
   const own = [killed({ hit: null, start_source: null, travel: null, fight: null, hit_delta: null, travel_delta: null, fight_delta: null })];
   const ownHtml = splitTable(own, { loss: { index: 0, part: "segment", seconds: 2, segment_delta: 2 } });
   assert.match(ownHtml, /印 A を打つと分けられる/);
-  assert.doesNotMatch(ownHtml, /お手本の編集で殴り始めを入れると/);
+  assert.doesNotMatch(ownHtml, /「直す」で殴り始めを入れると/);
 });
 
 test("the overall delta is split into travel and fight before the worst segment", () => {
   const rows = [killed({ total_delta: 1 }), killed({ camp: "gromp", total_delta: 7.1 })];
   const line = breakdownLine(rows, { total: 7.1, travel: -0.4, fight: 7.5, unsplit: 0 });
-  assert.equal(line.replace(/<[^>]+>/g, ""), "総合差 +7.1 = 移動 −0.4 / 戦闘 +7.5");
+  // The heading above already shows the total, so the line only splits it.
+  assert.equal(line.replace(/<[^>]+>/g, ""), "総合差の内訳: 移動 −0.4 / 戦闘 +7.5");
   const html = splitTable(rows, {
     breakdown: { total: 7.1, travel: -0.4, fight: 7.5, unsplit: 0 },
     loss: { index: 1, part: "travel", seconds: 1.1, segment_delta: 2.2 },

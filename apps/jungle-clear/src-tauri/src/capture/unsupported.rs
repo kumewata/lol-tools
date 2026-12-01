@@ -27,7 +27,7 @@ pub struct Capture;
 
 impl Capture {
     pub fn start(_window: isize, _video: &Path, _config: EncodeConfig) -> Result<Self, String> {
-        Err("この OS では録画できない".into())
+        Err("この OS では録画できません".into())
     }
 
     pub fn first_frame(&self) -> Option<i64> {
