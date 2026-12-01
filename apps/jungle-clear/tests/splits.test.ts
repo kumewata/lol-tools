@@ -10,9 +10,25 @@ import {
   breakdownLine,
   delta,
   ownSeek,
+  routeRows,
   splitTable,
   trialSummaryLabel,
 } from "../src/splits.ts";
+
+test("before a trial starts, the rows carry the selected reference's times", () => {
+  const rows = routeRows(["blue", "gromp"], { kills: [79, 90.8], fight_starts: [56, null] });
+  assert.deepEqual(
+    rows.map((r) => [r.camp, r.kill, r.ref_kill, r.ref_hit]),
+    [
+      ["blue", null, 79, 56],
+      ["gromp", null, 90.8, null],
+    ],
+  );
+  assert.ok(rows.every((r) => r.total_delta === null && r.segment_delta === null));
+  // No reference: empty rows, as before.
+  assert.ok(routeRows(["blue"], null).every((r) => r.ref_kill === null));
+  assert.match(splitTable(rows, {}), /1:19\.0/);
+});
 
 const empty: SplitRow = {
   camp: "blue",

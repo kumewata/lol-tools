@@ -14,6 +14,7 @@ import {
   deltaSummary,
   escapeHtml,
   installDetailToggle,
+  routeRows,
   splitTable,
 } from "./splits";
 import { refVideoOption, setReference } from "./refplayer";
@@ -198,12 +199,20 @@ function setEditing(reference: Reference | null) {
 function showAnchorLabel() {
   const first = referenceInputs("start")[0];
   const camp = latest?.route.camps[0];
+  const typed = [...referenceInputs("time"), ...referenceInputs("start")].some((i) => i.value.trim() !== "");
   $("reference-video-anchor-label").textContent = anchorLabel(
     first ? parseClock(first.value) : null,
     camp,
     camp ? CAMP_LABELS[camp] : "",
+    typed,
   );
 }
+
+/** 「はじめに」 in place of the current trial on first use (DESIGN.md「節の並び」). */
+const FIRST_RUN = `<div class="first-run">
+  <p><strong>はじめに</strong>　練習ツールでゲームを始めると記録が始まる。お手本を作ると、お手本との差が出る。</p>
+  <a class="button primary" href="#reference-form-title">お手本を作る</a>
+</div>`;
 
 /** History entries the user expanded; the list is rebuilt on every snapshot. */
 const openTrials = new Set<number>();
@@ -266,33 +275,19 @@ function render(s: Snapshot) {
     : s.awaiting_reset
       ? "記録オン：次のリセットから記録する。いまの試行は記録を始める前に始まったので、保存しない。"
       : null;
-  $("current").innerHTML = paused ? `<p class="trials-paused">${paused}</p>` : splitTable(
-    current?.rows ??
-      s.route.camps.map((camp) => ({
-        camp,
-        kill: null,
-        segment: null,
-        hit: null,
-        start_source: null,
-        travel: null,
-        fight: null,
-        leave: null,
-        overlap: null,
-        actual_travel: null,
-        ref_kill: null,
-        ref_hit: null,
-        ref_start_source: null,
-        ref_segment: null,
-        ref_travel: null,
-        ref_fight: null,
-        segment_delta: null,
-        total_delta: null,
-        hit_delta: null,
-        travel_delta: null,
-        fight_delta: null,
-      })),
-    { loss: current?.loss, breakdown: current?.breakdown, refVideo, ownVideo: current ? ownVideo(current) : undefined },
-  );
+  // The first time (no trial and no reference on this route) the place of the
+  // current trial says what to do first; it goes as soon as a trial starts.
+  const firstRun = !paused && current === null && s.history.length === 0 && s.references.length === 0;
+  $("current").innerHTML = paused
+    ? `<p class="trials-paused">${paused}</p>`
+    : firstRun
+      ? FIRST_RUN
+      : splitTable(current?.rows ?? routeRows(s.route.camps, selected), {
+          loss: current?.loss,
+          breakdown: current?.breakdown,
+          refVideo,
+          ownVideo: current ? ownVideo(current) : undefined,
+        });
 
   $("history").innerHTML = s.history.length
     ? s.history
@@ -309,7 +304,7 @@ function render(s: Snapshot) {
           </details>`,
         )
         .join("")
-    : `<p class="hint">まだ記録がない。</p>`;
+    : `<p class="hint">まだ試行がない。練習ツールでフルクリアすると、ここにたまる。</p>`;
 
   renderStats(s);
   renderTrend(s);

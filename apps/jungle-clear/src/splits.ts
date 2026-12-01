@@ -29,6 +29,41 @@ export type SplitRow = {
   fight_delta: number | null;
 };
 
+/**
+ * The rows of a route before a trial starts: no own values or deltas, but the
+ * selected reference's kills and fight starts, so the target is in view while
+ * waiting (inventory #10). Derived values (segments, travel, fight) are left
+ * to the backend once a trial exists.
+ */
+export function routeRows(
+  camps: Camp[],
+  reference: { kills: number[]; fight_starts: (number | null)[] } | null,
+): SplitRow[] {
+  return camps.map((camp, i) => ({
+    camp,
+    kill: null,
+    segment: null,
+    hit: null,
+    start_source: null,
+    travel: null,
+    fight: null,
+    leave: null,
+    overlap: null,
+    actual_travel: null,
+    ref_kill: reference?.kills[i] ?? null,
+    ref_hit: reference?.fight_starts[i] ?? null,
+    ref_start_source: null,
+    ref_segment: null,
+    ref_travel: null,
+    ref_fight: null,
+    segment_delta: null,
+    total_delta: null,
+    hit_delta: null,
+    travel_delta: null,
+    fight_delta: null,
+  }));
+}
+
 // Mirrors the Rust `Loss` and `Breakdown` in src-tauri/src/compare.rs.
 export type LossPart = "travel" | "fight" | "segment";
 export type Loss = { index: number; part: LossPart; seconds: number; segment_delta: number };
