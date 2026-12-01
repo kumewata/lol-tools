@@ -20,11 +20,13 @@
         <label id="record-label" title="ゲームの画面を録画する（Windows のみ）"><input id="record-enabled" type="checkbox" /> 録画</label>
         <span id="record-status" class="record-status" hidden></span>
       </div>
-      <div class="header-settings">
-        <label>ルート <select id="route"></select></label>
-        <label>お手本 <select id="reference"></select></label>
+      <div class="header-end">
+        <div class="header-settings">
+          <label>ルート <select id="route"></select></label>
+          <label>お手本 <select id="reference"></select></label>
+        </div>
+        <button id="guide-open" class="guide-open" type="button" title="練習ガイドを開く">ガイド</button>
       </div>
-      <button id="guide-open" class="guide-open" type="button" title="練習ガイドを開く">ガイド</button>
     </header>
 
     <dialog id="guide" class="guide" aria-labelledby="guide-title">
@@ -374,7 +376,11 @@
         <h3>このルートのお手本</h3>
         <ul id="reference-list" class="route-list"></ul>
         <p id="reference-list-empty" class="hint" hidden>このルートのお手本はまだない。下の欄に時刻を入れるか、完走した試行から作る。</p>
-        <h3 id="reference-form-title">お手本を作る</h3>
+        <h3 id="reference-form-title" tabindex="-1">お手本を作る</h3>
+        <p id="reference-editing" class="editing" hidden>
+          <span id="reference-editing-text"></span>
+          <button id="reference-cancel" type="button">キャンセル</button>
+        </p>
         <p class="hint">
           各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
           お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。動画で最初のキャンプを殴り始めた瞬間に止めて、その動画の時刻を入れる。お手本に最初のキャンプの殴り始めがなければ、キャンプが出現した瞬間（0:55、グロンプは 1:07）で合わせる。
@@ -383,10 +389,6 @@
           「動画を見ながら入力」で、URL の動画をここで再生しながらキーで入れられる。最初のキャンプを殴り始めた瞬間に <kbd>S</kbd>（そこを 0:55 とする）、撃破のたびに <kbd>K</kbd>、殴り始めは <kbd>A</kbd>（任意）。ルートの順に、空いている欄へ入る。間違えたら <kbd>Z</kbd> で 1 つ戻すか、欄を直接直す。
         </p>
         <form id="reference-form">
-          <p id="reference-editing" class="editing" hidden>
-            <span id="reference-editing-text"></span>
-            <button id="reference-cancel" type="button">キャンセル</button>
-          </p>
           <div id="reference-fields" class="fields"></div>
           <label>名前 <input id="reference-name" placeholder="お手本" /></label>
           <label title="API の表記（例: Talon）。試行の集計をチャンピオンで絞るときにそろえる"

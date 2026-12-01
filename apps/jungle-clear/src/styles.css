@@ -134,6 +134,7 @@ header {
 /* DESIGN.md「ヘッダー」: the state of play (left), the practice settings
    (right), the guide at the end. A label never wraps apart from its control. */
 .header-status,
+.header-end,
 .header-settings {
   display: flex;
   flex-wrap: wrap;
@@ -141,22 +142,26 @@ header {
   align-items: center;
 }
 
-.header-settings {
-  margin-left: auto;
+/* The settings and the guide wrap together, so the guide never drops alone
+   under the state. They take the rest of the row and sit at its right. */
+.header-end {
+  flex: 1 1 auto;
+  justify-content: flex-end;
 }
 
 header label {
   white-space: nowrap;
 }
 
-/* 960 and below: the state on the first row, the settings and the guide on the second. */
+/* 960 and below: the state on the first row; the settings from the left and
+   the guide at the right end on the second. */
 @media (max-width: 960px) {
   .header-status {
     flex-basis: 100%;
   }
 
-  .header-settings {
-    margin-left: 0;
+  .header-end {
+    justify-content: flex-start;
   }
 
   .guide-open {
@@ -164,9 +169,14 @@ header label {
   }
 }
 
+/* As wide as the longest state (接続中・記録オフ), so the clock beside it
+   stays put when the state changes. */
 .status {
+  box-sizing: border-box;
+  min-width: 9.5em;
   padding: 2px 8px;
   border-radius: 999px;
+  text-align: center;
   background: var(--line);
   color: var(--muted);
 }
@@ -245,7 +255,7 @@ footer.legal {
 /* The numbers looked at during play: the clock and the current trial's
    cumulative delta (DESIGN.md「文字」 --text-2xl). */
 .clock,
-#trial-title .current-delta {
+#trial-title .current-delta > span {
   font-size: var(--text-2xl);
   line-height: var(--leading-2xl);
   font-weight: 600;
@@ -255,7 +265,8 @@ footer.legal {
   min-width: 7ch;
 }
 
-#trial-title .current-delta {
+/* Only the delta is large; "ウルフまで" stays at the heading's size. */
+#trial-title .current-delta > span {
   font-family: var(--font-numeric);
   font-variant-numeric: tabular-nums;
 }
@@ -491,6 +502,13 @@ summary {
 .hint {
   color: var(--muted);
   margin: 0 0 4px;
+}
+
+/* Where 直す and 順番を直す scroll to: clear of the sticky header (two rows,
+   90px, at 960 and below) with 16px to spare. */
+#reference-form-title,
+#route-form-title {
+  scroll-margin-top: 106px;
 }
 
 .editing {

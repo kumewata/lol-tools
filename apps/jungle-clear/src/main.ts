@@ -533,7 +533,8 @@ function installReferenceEdit() {
     const reference = latest?.references.find((r) => r.id === id);
     if (!reference) return;
     setEditing(reference);
-    $("reference-form").scrollIntoView({ behavior: "smooth", block: "start" });
+    // The heading, then which reference and キャンセル, below the sticky header.
+    $("reference-form-title").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   const dialog = $<HTMLDialogElement>("reference-dialog");
   $("reference-dialog-cancel").addEventListener("click", () => dialog.close());
@@ -541,7 +542,12 @@ function installReferenceEdit() {
     const id = deletingReference;
     dialog.close();
     deletingReference = null;
-    if (id) await call("delete_reference", { referenceId: id });
+    if (!id) return;
+    await call("delete_reference", { referenceId: id });
+    // The deleted row is gone with the focus on it: go to the list's first
+    // button, or to お手本を作る when the list is empty.
+    const next = $("reference-list").querySelector<HTMLButtonElement>("button");
+    (next ?? $("reference-form-title")).focus();
   });
 }
 
@@ -603,7 +609,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     call,
     reorder: (route) => {
       setReordering(route);
-      $("route-form").scrollIntoView({ behavior: "smooth", block: "start" });
+      $("route-form-title").scrollIntoView({ behavior: "smooth", block: "start" });
     },
   });
 
