@@ -110,8 +110,8 @@ export function play(seconds: number) {
 function errorText(code: unknown): string {
   const embedding = code === 101 || code === 150 || code === 153;
   return embedding
-    ? `この動画はアプリ内で再生できない（YouTube のエラー ${code}）。「ブラウザで開く」で見る。`
-    : `動画を再生できない（YouTube のエラー ${code}）。「ブラウザで開く」で見る。`;
+    ? `この動画はアプリ内で再生できません（YouTube のエラー ${code}）。「ブラウザで開く」で見てください。`
+    : `動画を再生できません（YouTube のエラー ${code}）。「ブラウザで開く」で見てください。`;
 }
 
 window.addEventListener("DOMContentLoaded", () => {

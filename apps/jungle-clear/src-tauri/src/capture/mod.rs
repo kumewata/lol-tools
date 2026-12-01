@@ -526,7 +526,7 @@ impl Recorder {
             return;
         };
         if let Err(err) = active.finish() {
-            self.error = Some(format!("録画の終わりでエラー: {err}"));
+            self.error = Some(format!("録画の終わりでエラーが起きました: {err}"));
         }
         self.next_search = i64::MIN;
         if let Some(root) = &self.root {

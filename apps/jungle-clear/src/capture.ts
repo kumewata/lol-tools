@@ -57,13 +57,14 @@ export function press(d: Draft, key: Press, video: number, firstCamp: Camp): Edi
     return [{ slot: { field: "anchor" }, value: videoClock(video) }, ...start];
   }
   const t = gameAt(d, video, firstCamp);
-  if (t === null) return "先に S で、最初のキャンプを殴り始めた場面を合わせる";
-  if (t < 0) return "ゲーム内 0:00 より前の場面になっている。S で合わせ直す";
+  // Said to the user in the error note, so in the polite form (DESIGN.md「文言」).
+  if (t === null) return "先に S で、最初のキャンプを殴り始めた場面を合わせてください";
+  if (t < 0) return "ゲーム内 0:00 より前の場面になっています。S で合わせ直してください";
   const index = key === "kill" ? nextKill(d) : nextStart(d);
   if (index === null) {
     return key === "kill"
-      ? "全キャンプの撃破が入っている。直すなら Z で取り消すか、欄を空にする"
-      : "殴り始めを入れられるキャンプがない（残りのキャンプはすべて入っている）";
+      ? "全キャンプの撃破が入っています。直すときは Z で取り消すか、欄を空にしてください"
+      : "殴り始めを入れられるキャンプがありません（残りのキャンプはすべて入っています）";
   }
   return [{ slot: { field: key, index }, value: clock(t) }];
 }

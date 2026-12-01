@@ -481,17 +481,42 @@ function setStatsFilter(change: Partial<StatsFilter>) {
   if (latest) void call("set_stats_filter", { filter: { ...latest.stats_filter, ...change } });
 }
 
-/** Runs a command and renders its snapshot. Returns whether it succeeded. */
-async function call(command: string, args: Record<string, unknown> = {}): Promise<boolean> {
+/** Where the focus was when each error band opened, to go back to on 閉じる. */
+const focusBeforeError = new WeakMap<HTMLElement, HTMLElement>();
+
+/**
+ * Runs a command and renders its snapshot. Returns whether it succeeded.
+ * A failure is said in the band `errorAt` (next to the form that was used,
+ * DESIGN.md「エラー」), or in the page's band under the header.
+ */
+async function call(command: string, args: Record<string, unknown> = {}, errorAt = "error"): Promise<boolean> {
+  const band = $(errorAt);
   try {
     render(await invoke<Snapshot>(command, args));
-    $("error").hidden = true;
+    band.hidden = true;
+    if (errorAt !== "error") $("error").hidden = true;
     return true;
   } catch (err) {
-    $("error-text").textContent = errorMessage(command, err);
-    $("error").hidden = false;
+    band.querySelector(".error-text")!.textContent = errorMessage(command, err);
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      focusBeforeError.set(band, document.activeElement);
+    }
+    band.hidden = false;
+    if (errorAt !== "error") band.scrollIntoView({ block: "nearest" });
     return false;
   }
+}
+
+/** 閉じる on any error band: hide it and put the focus back where it was. */
+function installErrorClose() {
+  document.addEventListener("click", (e) => {
+    const close = (e.target as HTMLElement).closest(".error-close");
+    const band = close?.closest<HTMLElement>(".error-band");
+    if (!band) return;
+    band.hidden = true;
+    const back = focusBeforeError.get(band);
+    (back && back.isConnected ? back : $("group-now")).focus();
+  });
 }
 
 let routeDraft: Camp[] = [];
@@ -588,9 +613,7 @@ function renderRoutes(s: Snapshot) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   installDetailToggle();
-  $("error-close").addEventListener("click", () => {
-    $("error").hidden = true;
-  });
+  installErrorClose();
   const guide = $<HTMLDialogElement>("guide");
   $("guide-open").addEventListener("click", () => guide.showModal());
   $("guide-close").addEventListener("click", () => guide.close());
@@ -611,11 +634,11 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("route-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (reorderingId !== null) {
-      if (await call("reorder_route", { routeId: reorderingId, camps: routeDraft })) setReordering(null);
+      if (await call("reorder_route", { routeId: reorderingId, camps: routeDraft }, "route-form-error")) setReordering(null);
       return;
     }
     await saveThenReset(
-      () => call("save_route", { name: $<HTMLInputElement>("route-name").value, camps: routeDraft }),
+      () => call("save_route", { name: $<HTMLInputElement>("route-name").value, camps: routeDraft }, "route-form-error"),
       () => {
         $<HTMLInputElement>("route-name").value = "";
         routeDraft = [];
@@ -646,8 +669,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       videoAnchor: $<HTMLInputElement>("reference-video-anchor").value,
     };
     if (editingId === null) {
-      await saveThenReset(() => call("save_reference", { form }), () => setEditing(null));
-    } else if (await call("update_reference", { id: editingId, form })) {
+      await saveThenReset(() => call("save_reference", { form }, "reference-form-error"), () => setEditing(null));
+    } else if (await call("update_reference", { id: editingId, form }, "reference-form-error")) {
       setEditing(null);
     }
   });
@@ -661,7 +684,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!id) return;
     const name = $<HTMLInputElement>("reference-trial-name");
     await saveThenReset(
-      () => call("reference_from_trial", { trialId: Number(id), name: name.value }),
+      () => call("reference_from_trial", { trialId: Number(id), name: name.value }, "reference-trial-form-error"),
       () => (name.value = ""),
     );
   });

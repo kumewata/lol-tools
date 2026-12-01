@@ -698,8 +698,26 @@ section .error {
   display: none;
 }
 
-.error-band #error-text {
+.error-band .error-text {
   flex: 1 1 auto;
+}
+
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The fallback focus after an error band closes; the section is not a control. */
+#group-now:focus {
+  outline: none;
 }
 
 /* Inputs and buttons, DESIGN.md「部品」: inputs on the panel, buttons

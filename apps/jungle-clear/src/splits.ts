@@ -320,17 +320,18 @@ export function nextCheck(rows: SplitRow[], loss: Loss): string {
   const here = CAMP_LABELS[row.camp];
   if (loss.part === "segment") return "";
   if (row.start_source === "hit" && sourcesDiffer(row)) {
-    return `${here} の殴り始めは被弾で推定（約 0.7 秒遅い）なので、録画で A を打って確かめる`;
+    // No space between a camp name and its particle (Japanese next to Japanese).
+    return `${here}の殴り始めは被弾で推定（約 0.7 秒遅い）なので、録画で A を打って確かめる`;
   }
   if (loss.part === "fight") return `殴り始めの 1 秒前から見て、スキル順・使い忘れと AA キャンセルを確かめる`;
   const previous = loss.index > 0 ? rows[loss.index - 1] : null;
-  if (!previous) return `開始から ${here} を殴り始めるまでの道すじと湧き待ちを見る`;
+  if (!previous) return `開始から${here}を殴り始めるまでの道すじと湧き待ちを見る`;
   const from = CAMP_LABELS[previous.camp];
-  if (previous.overlap === null) return `${from} の離脱開始（D）を打つと、離れるのが遅いのか道すじなのかが分かる`;
+  if (previous.overlap === null) return `${from}の離脱開始（D）を打つと、離れるのが遅いのか道すじなのかが分かる`;
   if (previous.overlap <= NOISE) {
-    return `${from} を倒しきる前に ${here} へ歩き出す（重なり ${duration(previous.overlap)}）`;
+    return `${from}を倒しきる前に${here}へ歩き出す（重なり ${duration(previous.overlap)}）`;
   }
-  return `${from} は早めに離れている（重なり ${duration(previous.overlap)}）。道すじと、着いてから殴り始めるまでの間を見る`;
+  return `${from}は早めに離れている（重なり ${duration(previous.overlap)}）。道すじと、着いてから殴り始めるまでの間を見る`;
 }
 
 /** One line naming the segment that lost the most to the reference, and what to check there. */
@@ -350,13 +351,14 @@ function lossLine<R extends SplitRow>(rows: R[], options: SplitTableOptions<R>):
       : ` <button type="button" class="link" data-ref-video="${refAt}">お手本の動画で見る</button>`;
   const action = (options.lossAction?.(loss, row) ?? "") + refAction;
   if (loss.part === "segment") {
-    return `<p class="loss">一番損した区間: ${where} 区間で ${delta(loss.seconds)} 秒（${unsplitReason(row)}）${action}</p>`;
+    // A delta has no unit (DESIGN.md「時刻と数字の書き方」), as in （区間 +1.2）.
+    return `<p class="loss">一番損した区間: ${where} 区間で ${delta(loss.seconds)}（${unsplitReason(row)}）${action}</p>`;
   }
   const other = loss.part === "travel" ? row.fight_delta : row.travel_delta;
   const what =
     other !== null && Math.abs(other - loss.seconds) < 0.05
-      ? `移動と戦闘で 各 ${delta(loss.seconds)} 秒`
-      : `${PART_LABELS[loss.part]}で ${delta(loss.seconds)} 秒`;
+      ? `移動と戦闘で 各 ${delta(loss.seconds)}`
+      : `${PART_LABELS[loss.part]}で ${delta(loss.seconds)}`;
   return `<p class="loss">一番損した区間: ${where} ${what}（区間 ${delta(loss.segment_delta)}）${action}</p>
     <p class="loss-check">次: ${nextCheck(rows, loss)}</p>
     <details class="loss-check"><summary>ほかの候補</summary>${CHECKS[loss.part]}</details>`;

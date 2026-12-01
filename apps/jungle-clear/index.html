@@ -282,8 +282,8 @@
     </dialog>
 
     <div id="error" class="error error-band" role="alert" hidden>
-      <span id="error-text"></span>
-      <button id="error-close" type="button" class="link">閉じる</button>
+      <span id="error-text" class="error-text"></span>
+      <button id="error-close" type="button" class="link error-close">閉じる</button>
     </div>
     <p id="mode-notice" class="mode-notice" hidden></p>
     <!-- The page in three parts (DESIGN.md「節の並び」), after the bands so
@@ -296,7 +296,10 @@
     </nav>
 
     <main>
-      <section id="group-now">
+      <section id="group-now" tabindex="-1">
+        <!-- The name of the first part, for screen readers' list of headings
+             (振り返る and 準備 show theirs; いま is the top of the page). -->
+        <span class="visually-hidden" role="heading" aria-level="2">いま</span>
         <h2 id="trial-title">現在の試行</h2>
         <div id="current"></div>
         <div id="current-actions" class="actions">
@@ -459,6 +462,9 @@
             </div>
           </fieldset>
           <button id="reference-submit" class="primary" type="submit">保存して選ぶ</button>
+          <div id="reference-form-error" class="error error-band" role="alert" hidden>
+            <span class="error-text"></span><button type="button" class="link error-close">閉じる</button>
+          </div>
         </form>
         <h3>この試行をお手本にする</h3>
         <p class="hint">
@@ -468,6 +474,9 @@
           <select id="reference-trial"></select>
           <label>名前 <input id="reference-trial-name" placeholder="お手本" /></label>
           <button class="primary" type="submit">お手本にして選ぶ</button>
+          <div id="reference-trial-form-error" class="error error-band" role="alert" hidden>
+            <span class="error-text"></span><button type="button" class="link error-close">閉じる</button>
+          </div>
         </form>
       </section>
 
@@ -488,6 +497,9 @@
           <label id="route-name-field">名前 <input id="route-name" placeholder="例: 青始動 クルーグ抜き" /></label>
           <button id="route-clear" type="button">やり直す</button>
           <button id="route-submit" class="primary" type="submit">保存して選ぶ</button>
+          <div id="route-form-error" class="error error-band" role="alert" hidden>
+            <span class="error-text"></span><button type="button" class="link error-close">閉じる</button>
+          </div>
         </form>
       </section>
     </main>

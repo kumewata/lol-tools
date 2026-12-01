@@ -145,6 +145,15 @@ test("an unsplit worst segment points at the side that lacks the fight start", (
   assert.doesNotMatch(ownHtml, /「直す」で殴り始めを入れると/);
 });
 
+test("the worst-segment line writes deltas without a unit and camp names next to their particles", () => {
+  const rows = [killed({ overlap: 0.6, leave: 79 }), killed({ camp: "gromp", travel_delta: 1.1, fight_delta: 0.2 })];
+  const html = splitTable(rows, { loss: { index: 1, part: "travel", seconds: 1.1, segment_delta: 1.3 } }).replace(/<[^>]+>/g, "");
+  assert.match(html, /一番損した区間: グロンプ 移動で \+1\.1（区間 \+1\.3）/);
+  assert.doesNotMatch(html, /[+−]\d+\.\d 秒/);
+  // "青バフは早めに離れている", not "青バフ は".
+  assert.match(html, /次: 青バフは早めに離れている（重なり 0\.6 秒）/);
+});
+
 test("the overall delta is split into travel and fight before the worst segment", () => {
   const rows = [killed({ total_delta: 1 }), killed({ camp: "gromp", total_delta: 7.1 })];
   const line = breakdownLine(rows, { total: 7.1, travel: -0.4, fight: 7.5, unsplit: 0 });

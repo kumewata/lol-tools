@@ -100,7 +100,7 @@ function edit(edits: Edit[] | string) {
 
 function undo() {
   const edits = undoStack.pop();
-  if (!edits) return note("取り消せる入力がない");
+  if (!edits) return note("取り消せる入力がありません");
   writeDraft(apply(readDraft(), edits).draft);
   note("");
   $("capture-last").textContent = "1 つ取り消した";
@@ -119,7 +119,7 @@ function setRate(rate: number) {
 
 function open() {
   const id = videoId($<HTMLInputElement>("reference-video-url").value);
-  if (!id) return note("YouTube の動画の URL を入れる（例: https://www.youtube.com/watch?v=…）");
+  if (!id) return note("YouTube の動画の URL を入れてください（例: https://www.youtube.com/watch?v=…）");
   const anchor = parseVideoClock($<HTMLInputElement>("reference-video-anchor").value);
   const from = anchor === null ? 0 : Math.max(0, anchor - 5);
   const wasOpen = isOpen();
@@ -195,7 +195,7 @@ export function installCapture(options: { route: () => Camp[]; changed: () => vo
   const frame = $<HTMLIFrameElement>("capture-frame");
   command = connect(frame, (event, info) => {
     if (event === "onError") {
-      playerError = `この動画はアプリ内で再生できない（YouTube のエラー ${info}）。時刻は手で入れる。`;
+      playerError = `この動画はアプリ内で再生できません（YouTube のエラー ${info}）。時刻は手で入れてください。`;
       note("");
     }
     if (event === "onPlaybackRateChange" && typeof info === "number") {
