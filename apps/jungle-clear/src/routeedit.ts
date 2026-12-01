@@ -72,10 +72,10 @@ export function routeListHtml(routes: Route[], uses: RouteUse[], state: { select
       const info = r.builtin ? "組み込み" : used ? `使っている: ${used}` : "未使用";
       const buttons = r.builtin
         ? ""
-        : ` <button type="button" class="link" data-route-edit="rename" data-route="${escapeHtml(r.id)}" title="名前はいつでも変えられる">名前を変える</button>` +
-          ` <button type="button" class="link" data-route-edit="reorder" data-route="${escapeHtml(r.id)}"${locks.reorder ? ` disabled title="${escapeHtml(locks.reorder)}"` : ` title="キャンプの順番を作り直す"`}>順番を直す</button>` +
-          ` <button type="button" class="link danger" data-route-edit="delete" data-route="${escapeHtml(r.id)}"${locks.delete ? ` disabled title="${escapeHtml(locks.delete)}"` : ` title="このルートを消す"`}>消す</button>`;
-      return `<li${r.id === state.selected ? ` class="selected"` : ""}><strong>${escapeHtml(r.name)}</strong> <span class="hint">${campLine(r.camps)} ・ ${escapeHtml(info)}</span>${buttons}</li>`;
+        : `<span class="row-actions"><button type="button" class="link" data-route-edit="rename" data-route="${escapeHtml(r.id)}" title="名前はいつでも変えられる">名前を変える</button>` +
+          `<button type="button" class="link" data-route-edit="reorder" data-route="${escapeHtml(r.id)}"${locks.reorder ? ` disabled title="${escapeHtml(locks.reorder)}"` : ` title="キャンプの順番を作り直す"`}>順番を直す</button>` +
+          `<button type="button" class="link danger" data-route-edit="delete" data-route="${escapeHtml(r.id)}"${locks.delete ? ` disabled title="${escapeHtml(locks.delete)}"` : ` title="このルートを消す"`}>消す</button></span>`;
+      return `<li${r.id === state.selected ? ` class="selected"` : ""}><span class="row-main"><strong>${escapeHtml(r.name)}</strong> <span class="hint">${campLine(r.camps)} ・ ${escapeHtml(info)}</span></span>${buttons}</li>`;
     })
     .join("");
 }

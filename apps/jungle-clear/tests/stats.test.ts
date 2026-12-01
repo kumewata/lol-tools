@@ -70,7 +70,11 @@ test("the most variable camp is named and its spread marked", () => {
   // Not the light red of the worst segment (that means slower than the
   // reference): a left bar and the words ばらつき最大 (DESIGN.md「色」).
   assert.doesNotMatch(html, /data-worst/);
-  assert.match(html, /<tr data-most-variable>\s*<td class="camp">グロンプ<span class="variable-badge">ばらつき最大<\/span><\/td>/);
+  // At 800 and below the badge reads 最大, so the sticky camp column stays narrow.
+  assert.match(
+    html,
+    /<tr data-most-variable>\s*<td class="camp">グロンプ<span class="variable-badge" title="ばらつき最大"><span class="wide-only">ばらつき<\/span>最大<\/span><\/td>/,
+  );
   // The overall time is the last camp's kill.
   assert.match(html, /総合タイム（グロンプの撃破）: ベスト <strong>1:18\.0<\/strong>/);
   // No reference: no delta columns.

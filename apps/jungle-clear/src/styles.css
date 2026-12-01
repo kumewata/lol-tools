@@ -5,10 +5,10 @@
   --surface-panel: #ffffff;
   --surface-sunken: #eef1ed;
   --text: #1b1f1c;
-  --text-muted: #5f6661;
+  --text-muted: #535a55;
   --border: #d5dad5;
   --border-strong: #8a948c;
-  --delta-faster: #1a7f3c;
+  --delta-faster: #156e35;
   --delta-slower: #c0262d;
   --source-own: #2f5fb3;
   --source-ref: #7a4fc4;
@@ -31,14 +31,14 @@
     --surface-panel: #1c211e;
     --surface-sunken: #232a26;
     --text: #e9ece9;
-    --text-muted: #a3aba5;
+    --text-muted: #adb5af;
     --border: #343c37;
     --border-strong: #66726a;
     --delta-faster: #6fd08b;
     --delta-slower: #ff8a80;
     --source-own: #8fb3ff;
     --source-ref: #c3a8ff;
-    --action-primary: #b8f35a;
+    --action-primary: #a3d65c;
     --action-primary-text: #0f2f26;
     --action-danger: #ff8a80;
     --action-danger-text: #1c211e;
@@ -407,9 +407,15 @@ h2 {
 
 /* The split table is wide (more so with the review's mark columns).
    isolation keeps the camp cells' z-index inside the table, below the header. */
+/* A shadow on the right edge while columns are hidden there: the panel-
+   coloured cover scrolls with the table (local) and hides the shadow (fixed
+   to the box) once the end is reached. DESIGN.md「狭い幅での振る舞い」. */
 .table-scroll {
   overflow-x: auto;
   isolation: isolate;
+  background:
+    linear-gradient(to left, var(--surface-panel) 40%, transparent) right center / 32px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--text) 22%, transparent), transparent) right center / 16px 100% no-repeat scroll;
 }
 
 /* Cells and headers stay on one line and the table scrolls sideways. */
@@ -590,8 +596,32 @@ details {
   padding: 4px 0;
 }
 
+/* At least 24px to press (DESIGN.md「ボタン」), like every other control. */
 summary {
   cursor: pointer;
+  min-height: 24px;
+  line-height: 24px;
+}
+
+/* A checkbox and its words: the whole label is the hit area, 24px high. */
+label:has(> input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+}
+
+/* The route form's やり直す and 保存して選ぶ: 8px apart, like other actions. */
+#route-form > button {
+  margin: 8px 8px 0 0;
 }
 
 .hint {
@@ -903,6 +933,66 @@ button.link {
   margin-left: 8px;
   padding: 0 8px;
   font-size: var(--text-sm);
+}
+
+/* A history entry's actions (録画で見る, ルートを変える, 消す). Above 800px the
+   popover is shown in the line, as plain inline buttons; at 800 and below
+   they fold into the "…" menu, so the line keeps to one row. */
+.row-menu-toggle {
+  display: none;
+}
+
+.row-menu:not(:popover-open) {
+  display: inline-flex;
+  position: static;
+  gap: 8px;
+  margin: 0 0 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  overflow: visible;
+}
+
+.row-menu button.link {
+  margin-left: 0;
+}
+
+.row-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-panel);
+  color: var(--text);
+}
+
+@media (max-width: 800px) {
+  .row-menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+  }
+
+  .row-menu:not(:popover-open) {
+    display: none;
+  }
+
+  /* The badge in the sticky camp column reads 最大 (the title says the rest). */
+  .wide-only {
+    display: none;
+  }
+}
+
+/* The time buttons' border is the source colour, the same blue as the focus
+   ring: keep the ring clear of the border. */
+button.link.own-time:focus-visible,
+button.link.ref-time:focus-visible {
+  outline-offset: 3px;
 }
 
 /* "録画なし" in place of "録画で見る" when the trial's recording is not found. */
@@ -1328,14 +1418,40 @@ dialog.trial-dialog label.danger {
   font-weight: 600;
 }
 
-/* The routes, with what each allows. */
+/* The routes and the references, with what each allows: the name and facts
+   on the left, the actions grouped on the right, 8px apart. When a long name
+   leaves no room, the actions wrap together to the right of the next line. */
 .route-list {
-  margin: 0.5rem 0 1rem;
-  padding-left: 1.2em;
-  line-height: 1.9;
+  margin: 8px 0 16px;
+  padding: 0;
+  list-style: none;
 }
 
-.route-list li.selected > strong::after {
+.route-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.route-list .row-main {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.row-actions button.link {
+  margin-left: 0;
+}
+
+.route-list li.selected strong::after {
   content: "（選択中）";
   font-weight: normal;
   color: var(--text-muted);

@@ -9,13 +9,15 @@ const b: ReferenceItem = { id: "ref-2", name: `<b>"B"`, champion: null, kills: [
 
 test("each reference lists its facts, then 直す, then 消す on the right", () => {
   const html = referenceListHtml([a, b], "ref-1");
-  assert.match(html, /<li class="selected"><strong>お手本 A<\/strong> Talon ・ 最終撃破 2:36\.4 ・ 動画あり/);
+  assert.match(html, /<li class="selected"><span class="row-main"><strong>お手本 A<\/strong> Talon ・ 最終撃破 2:36\.4 ・ 動画あり<\/span>/);
+  // The buttons are grouped, so they wrap together and stay on the right.
+  assert.match(html, /<span class="row-actions"><button[^>]*>直す<\/button><button[^>]*>消す<\/button><\/span><\/li>/);
   const edit = html.indexOf(`data-reference-edit="edit" data-reference="ref-1"`);
   const del = html.indexOf(`data-reference-edit="delete" data-reference="ref-1"`);
   assert.ok(edit > 0 && del > edit);
   assert.match(html, /class="link danger" data-reference-edit="delete"/);
   // Names are escaped; a reference without facts has none.
-  assert.match(html, /<li><strong>&#60;b&#62;&#34;B&#34;<\/strong>  <button/);
+  assert.match(html, /<li><span class="row-main"><strong>&#60;b&#62;&#34;B&#34;<\/strong> <\/span><span class="row-actions">/);
   assert.equal(referenceListHtml([], null), "");
 });
 
