@@ -464,7 +464,7 @@ impl Recorder {
 
     fn try_start(&mut self, settings: &RecordSettings, now_ms: u64) {
         let Some(root) = self.root.clone() else {
-            self.error = Some("ビデオフォルダが分からないので録画できない".into());
+            self.error = Some("ビデオフォルダが分からないので録画できません".into());
             return;
         };
         // Not found yet (loading screen, minimized): look again later.
@@ -472,11 +472,11 @@ impl Recorder {
             return;
         };
         if let Err(err) = fs::create_dir_all(&root) {
-            self.error = Some(format!("{} を作れない: {err}", root.display()));
+            self.error = Some(format!("{} を作れません: {err}", root.display()));
             return;
         }
         if platform::free_bytes(&root).is_some_and(|b| b < MIN_FREE_BYTES) {
-            self.error = Some("空き容量が 1GB 未満なので録画しない".into());
+            self.error = Some("空き容量が 1GB 未満なので録画しません".into());
             return;
         }
         let id = recording_id(now_ms);
@@ -515,7 +515,7 @@ impl Recorder {
             Err(err) => {
                 // Only the empty folder just made for it is removed.
                 let _ = fs::remove_dir_all(&dir);
-                self.error = Some(format!("録画を始められない: {err}"));
+                self.error = Some(format!("録画を始められません: {err}"));
             }
         }
     }
@@ -526,7 +526,7 @@ impl Recorder {
             return;
         };
         if let Err(err) = active.finish() {
-            self.error = Some(format!("録画の終わりでエラー: {err}"));
+            self.error = Some(format!("録画の終わりでエラーが起きました: {err}"));
         }
         self.next_search = i64::MIN;
         if let Some(root) = &self.root {

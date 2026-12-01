@@ -79,7 +79,7 @@ test("trials without a date show none", () => {
 });
 
 test("a change against one's own runs has no faster or slower colour", () => {
-  assert.equal(change(-4), "-4.0");
+  assert.equal(change(-4), "−4.0");
   assert.equal(change(2), "+2.0");
   assert.equal(change(0.3), `<span class="even">+0.3</span>`);
   assert.equal(change(null), "");
@@ -91,8 +91,8 @@ test("tiles lead with the recent average and say what each delta is against", ()
   const order = ["直近 2 回の平均", "ベスト", "最初 2 回の平均", "お手本"].map((l) => html.indexOf(`>${l}<`));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
   assert.ok(order.every((i) => i >= 0));
-  assert.match(html, /直近 2 回の平均<\/span><strong>2:04\.0<\/strong><span class="trend-tile-sub">お手本差 <span class="slower">\+7\.0<\/span><\/span><span class="trend-tile-sub">最初から -4\.0<\/span>/);
-  assert.match(html, /ベスト<\/span><strong>2:00\.0<\/strong><span class="trend-tile-sub">お手本差 <span class="slower">\+3\.0<\/span>/);
+  assert.match(html, /直近 2 回の平均<\/span><strong>2:04\.0<\/strong><span class="tile-sub">お手本差 <span class="slower">\+7\.0<\/span><\/span><span class="tile-sub">最初から −4\.0<\/span>/);
+  assert.match(html, /ベスト<\/span><strong>2:00\.0<\/strong><span class="tile-sub">お手本差 <span class="slower">\+3\.0<\/span>/);
   assert.doesNotMatch(html, /秒/);
   // Without a reference there is no reference tile or delta.
   assert.doesNotMatch(trendTiles(trend()), /お手本/);
@@ -204,7 +204,7 @@ test("segments put own values, the reference, then the deltas, with the referenc
   assert.deepEqual([...heads].sort((a, b) => a - b), heads);
   assert.match(html, /<td class="group-start primary"><span class="slower">\+1\.6<\/span><\/td>/);
   // The change column has no faster / slower colour and cells have no unit.
-  assert.match(html, /<td>-4\.0<\/td>/);
+  assert.match(html, /<td>−4\.0<\/td>/);
   assert.doesNotMatch(html, /秒<\/td>/);
   assert.doesNotMatch(segmentTable(trend(), [...camps]), /直近−お手本/);
 });

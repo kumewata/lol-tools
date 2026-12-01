@@ -10,7 +10,7 @@ import {
   championValue,
   parseChampion,
   parsePeriod,
-  periodNote,
+  countLine,
   periodValue,
   spread,
   statsBody,
@@ -59,39 +59,51 @@ test("champion choices add unknown only when some trial has none, and keep the c
 });
 
 test("one value has no spread", () => {
-  assert.equal(spread({ count: 2, best: 1, mean: 2, sd: 1.44 }), "±1.4秒");
+  // In a table cell the unit is in the head; in a sentence it follows a space.
+  assert.equal(spread({ count: 2, best: 1, mean: 2, sd: 1.44 }), "±1.4");
+  assert.equal(spread({ count: 2, best: 1, mean: 2, sd: 1.44 }, true), "±1.4 秒");
   assert.match(spread({ count: 1, best: 1, mean: 1, sd: null }), /—/);
 });
 
 test("the most variable camp is named and its spread marked", () => {
   const html = statsBody(stats(), filter);
-  assert.match(html, /一番ばらつく区間: <strong>グロンプ<\/strong> ±2\.5秒/);
-  assert.match(html, /<td class="worst">±2\.5秒<\/td>/);
+  assert.match(html, /一番ばらつく区間: <strong>グロンプ<\/strong> ±2\.5 秒/);
+  assert.match(html, /<td class="worst">±2\.5<\/td>/);
+  assert.doesNotMatch(html, /[0-9]秒/);
   // Not the light red of the worst segment (that means slower than the
-  // reference): a left bar and the words ばらつき最大 (DESIGN.md「色」).
+  // reference): a left bar on the row, named once in the line above the table
+  // (no second badge in the table, DESIGN.md「色」).
   assert.doesNotMatch(html, /data-worst/);
-  // At 800 and below the badge reads 最大, so the sticky camp column stays narrow.
-  assert.match(
-    html,
-    /<tr data-most-variable>\s*<td class="camp">グロンプ<span class="variable-badge" title="ばらつき最大"><span class="wide-only">ばらつき<\/span>最大<\/span><\/td>/,
-  );
-  // The overall time is the last camp's kill.
-  assert.match(html, /総合タイム（グロンプの撃破）: ベスト <strong>1:18\.0<\/strong>/);
+  assert.match(html, /<tr data-most-variable title="一番ばらつく区間">\s*<td class="camp">グロンプ<\/td>/);
+  assert.doesNotMatch(html, /variable-badge|ばらつき最大/);
   // No reference: no delta columns.
   assert.doesNotMatch(html, /お手本差/);
+});
+
+test("the overall time is a row of tiles, like the trend's", () => {
+  const html = statsBody(stats(), filter);
+  // The overall time is the last camp's kill.
+  assert.match(html, /<p class="tiles-caption">総合タイム（グロンプの撃破）<\/p><div class="tiles">/);
+  assert.match(html, /<span class="tile-label">平均（3 件）<\/span><strong>1:19\.0<\/strong><span class="tile-sub">ばらつき ±1\.0 秒<\/span>/);
+  assert.match(html, /<span class="tile-label">ベスト<\/span><strong>1:18\.0<\/strong>/);
+  assert.doesNotMatch(html, /stats-total/);
+  const withRef = statsBody(stats({ rows: stats().rows.map((r) => ({ ...r, ref_kill: 77, kill_mean_delta: 2, kill_best_delta: 1 })) }), filter);
+  assert.match(withRef, /平均（3 件）<\/span><strong>1:19\.0<\/strong><span class="tile-sub">お手本差 <span class="slower">\+2\.0<\/span><\/span>/);
+  assert.match(withRef, /<span class="tile-label">お手本<\/span><strong>1:17\.0<\/strong>/);
 });
 
 test("reference deltas appear when a reference is selected", () => {
   const rows = [camp({ ref_kill: 77, kill_mean_delta: 2, kill_best_delta: 1, segment_mean_delta: 2 })];
   const html = statsBody(stats({ rows, most_variable: null }), filter);
-  assert.match(html, /お手本差 平均 <span class="slower">\+2\.0<\/span> \/ ベスト <span class="slower">\+1\.0<\/span>/);
+  assert.match(html, /平均（3 件）<\/span><strong>[^<]+<\/strong><span class="tile-sub">お手本差 <span class="slower">\+2\.0<\/span>/);
+  assert.match(html, /ベスト<\/span><strong>[^<]+<\/strong><span class="tile-sub">お手本差 <span class="slower">\+1\.0<\/span>/);
   assert.match(html, /colspan="5"/);
 });
 
 test("travel and fight say how many trials they come from", () => {
   const rows = [camp({ travel: { count: 2, best: 1, mean: 2, sd: 1 } })];
   const html = statsBody(stats({ rows, most_variable: null }), filter);
-  assert.match(html, /2\.0秒 ±1\.0<span class="count">（2件）<\/span>/);
+  assert.match(html, /2\.0 ±1\.0<span class="count">（2 件）<\/span>/);
 });
 
 test("aborted trials are counted in the header line only when included", () => {
@@ -99,12 +111,13 @@ test("aborted trials are counted in the header line only when included", () => {
   assert.match(statsBody(stats({ trials: 0 }), filter), /完走した試行がない/);
 });
 
-test("last N says whether it counts aborted trials", () => {
-  assert.equal(periodNote(filter), "");
-  assert.match(periodNote({ ...filter, period: { last: 10 } }), /直近 10 回は、完走した試行の新しい方から/);
-  assert.match(periodNote({ ...filter, period: { last: 10 }, include_aborted: true }), /完走と中断を合わせた試行/);
-  assert.match(periodNote({ ...filter, period: { last: 10 }, include_aborted: true }), /湧く前の撃破しかない試行（有効な撃破が 0 の試行）は数に入らない/);
-  assert.match(statsBody(stats(), { ...filter, period: { last: 10 } }), /直近 10 回は/);
+test("the count line names the period in one or two sentences (the details are in the guide)", () => {
+  assert.equal(countLine(stats(), filter), `<p class="hint">完走 3 件を集計。</p>`);
+  assert.match(countLine(stats(), { ...filter, period: { last: 10 } }), /^<p class="hint">直近 10 回の完走 3 件を集計。/);
+  assert.match(countLine(stats(), { ...filter, period: "today" }), /^<p class="hint">今日の完走 3 件を集計。/);
+  const both = countLine(stats({ excluded: 1, early_kills: 2 }), filter);
+  assert.equal(both, `<p class="hint">完走 3 件を集計。集計から外した 1 件は数えず、湧く前の撃破（誤検出）がある 2 件は、その撃破から先を数えない。</p>`);
+  assert.equal(both.match(/。/g)?.length, 2);
 });
 
 test("trials with a kill before its camp spawned are named", () => {

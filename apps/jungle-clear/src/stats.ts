@@ -1,5 +1,5 @@
 // The stats section: per-camp personal best, mean and spread of the route's trials.
-import { type Camp, CAMP_LABELS, clock, delta } from "./splits.ts";
+import { type Camp, CAMP_LABELS, cellSeconds, clock, delta, duration, tile, tileRow } from "./splits.ts";
 
 // Mirrors the Rust types in src-tauri/src/stats.rs.
 export type ChampionFilter = "all" | "unknown" | { is: string };
@@ -69,48 +69,54 @@ export function championOptions(
   return options;
 }
 
-/** "±1.4秒", or a dash when one value has no spread. */
-export function spread(s: Summary | null): string {
+/**
+ * "±1.4" in a table cell (the unit is in the head), "±1.4 秒" in a sentence,
+ * or a dash when one value has no spread.
+ */
+export function spread(s: Summary | null, unit = false): string {
   if (!s) return "";
-  return s.sd === null ? `<span class="gap" title="1 件だけなのでばらつきは出ない">—</span>` : `±${s.sd.toFixed(1)}秒`;
+  if (s.sd === null) return `<span class="gap" title="1 件だけなのでばらつきは出ない">—</span>`;
+  return `±${s.sd.toFixed(1)}${unit ? " 秒" : ""}`;
 }
 
-const seconds = (value: number) => `${value.toFixed(1)}秒`;
-
-/** Mean ± spread of a part that only some trials have, with how many: "2.1秒 ±0.4（3件）". */
+/** Mean ± spread of a part that only some trials have, with how many: "2.1 ±0.4（3 件）". */
 function partCell(s: Summary | null, of: number): string {
   if (!s) return of ? `<span class="gap" title="殴り始めのある試行がない（録画で A を打つか、被弾を検知できると出る）">—</span>` : "";
   const sd = s.sd === null ? "" : ` ±${s.sd.toFixed(1)}`;
-  return `${seconds(s.mean)}${sd}<span class="count">（${s.count}件）</span>`;
+  return `${cellSeconds(s.mean)}${sd}<span class="count">（${s.count} 件）</span>`;
 }
 
-/** Whose trials are counted, in words. */
+/**
+ * Whose trials are counted, in one or two sentences (DESIGN.md 原則 6): the
+ * period and the counts, then what is left out. How "last N" counts and what
+ * a camp's count means are in the guide.
+ */
 export function countLine(stats: Stats, filter: StatsFilter): string {
   const completed = stats.trials - stats.aborted;
+  const period =
+    typeof filter.period !== "string" ? `直近 ${filter.period.last} 回の` : filter.period === "today" ? "今日の" : "";
   const aborted = filter.include_aborted ? `、中断 ${stats.aborted} 件（到達したキャンプまで）` : "";
-  const early = stats.early_kills
-    ? ` キャンプが湧く前の撃破（誤検出）がある ${stats.early_kills} 件は、その撃破から先を数えない。`
-    : "";
-  const excluded = stats.excluded ? `集計から外した ${stats.excluded} 件は数えない。` : "";
-  return `<p class="hint">完走 ${completed} 件${aborted}を集計。各キャンプの件数は、そのキャンプまで来た試行の数。${early}${excluded}</p>`;
+  const excluded = stats.excluded ? `集計から外した ${stats.excluded} 件は数え` : "";
+  const early = stats.early_kills ? `湧く前の撃破（誤検出）がある ${stats.early_kills} 件は、その撃破から先を数えない。` : "";
+  const left = excluded && early ? `${excluded}ず、${early}` : excluded ? `${excluded}ない。` : early;
+  return `<p class="hint">${period}完走 ${completed} 件${aborted}を集計。${left}</p>`;
 }
 
-/** What "last N" counts from, which depends on the aborted switch. */
-export function periodNote(filter: StatsFilter): string {
-  if (typeof filter.period === "string") return "";
-  const from = filter.include_aborted ? "完走と中断を合わせた試行" : "完走した試行";
-  return `直近 ${filter.period.last} 回は、${from}の新しい方から数える。湧く前の撃破しかない試行（有効な撃破が 0 の試行）は数に入らない。`;
-}
-
-/** Overall time: the last camp's kill. */
-function totalLine(rows: CampStats[], hasRef: boolean): string {
+/**
+ * Overall time (the last camp's kill) as tiles, the same as the trend's: the
+ * mean against the reference first, then the best, then the reference.
+ */
+function totalTiles(rows: CampStats[], hasRef: boolean): string {
   const last = rows[rows.length - 1];
   const total = last?.kill;
-  if (!total) return `<p class="stats-total">総合タイム: 完走した試行がない</p>`;
-  const ref = hasRef
-    ? `・お手本差 平均 ${delta(last.kill_mean_delta)} / ベスト ${delta(last.kill_best_delta)}`
-    : "";
-  return `<p class="stats-total">総合タイム（${CAMP_LABELS[last.camp]}の撃破）: ベスト <strong>${clock(total.best)}</strong>・平均 ${clock(total.mean)} ${spread(total)}（${total.count}件）${ref}</p>`;
+  if (!total) return `<p class="hint">総合タイムは、最後のキャンプまで来た試行があると出る。</p>`;
+  const vsRef = (d: number | null) => (hasRef ? [`お手本差 ${delta(d)}`] : []);
+  const tiles = [
+    tile(`平均（${total.count} 件）`, clock(total.mean), [...vsRef(last.kill_mean_delta), `ばらつき ${spread(total, true)}`]),
+    tile("ベスト", clock(total.best), vsRef(last.kill_best_delta)),
+  ];
+  if (hasRef && last.ref_kill !== null) tiles.push(tile("お手本", clock(last.ref_kill)));
+  return `<p class="tiles-caption">総合タイム（${CAMP_LABELS[last.camp]}の撃破）</p>${tileRow(tiles)}`;
 }
 
 /** Names the camp whose segment varies the most. */
@@ -120,12 +126,12 @@ function variableLine(stats: Stats): string {
   }
   const row = stats.rows[stats.most_variable];
   const segment = row.segment!;
-  return `<p class="loss">一番ばらつく区間: <strong>${CAMP_LABELS[row.camp]}</strong> ${spread(segment)}（平均 ${seconds(segment.mean)}、ベスト ${seconds(segment.best)}）</p>`;
+  return `<p class="loss">一番ばらつく区間: <strong>${CAMP_LABELS[row.camp]}</strong> ${spread(segment, true)}（平均 ${duration(segment.mean)}、ベスト ${duration(segment.best)}）</p>`;
 }
 
 export function statsBody(stats: Stats, filter: StatsFilter): string {
   if (stats.trials === 0) {
-    return `<p class="hint">絞り込みに合う${filter.include_aborted ? "" : "完走した"}試行がない。${periodNote(filter)}</p>`;
+    return `<p class="hint">絞り込みに合う${filter.include_aborted ? "" : "完走した"}試行がない（絞り込みを変えるか、練習ツールでフルクリアすると出る）。</p>`;
   }
   const hasRef = stats.rows.some((r) => r.ref_kill !== null);
   const body = stats.rows
@@ -134,15 +140,16 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
       const segment = r.segment;
       const count = kill?.count ?? 0;
       const most = i === stats.most_variable;
-      return `<tr${most ? " data-most-variable" : ""}>
-        <td class="camp">${CAMP_LABELS[r.camp]}${most ? `<span class="variable-badge" title="ばらつき最大"><span class="wide-only">ばらつき</span>最大</span>` : ""}</td>
+      // The camp is named in the line above the table; the row only gets a bar.
+      return `<tr${most ? ` data-most-variable title="一番ばらつく区間"` : ""}>
+        <td class="camp">${CAMP_LABELS[r.camp]}</td>
         <td>${count}</td>
         <td class="group-start">${kill ? clock(kill.best) : ""}</td>
         <td>${kill ? clock(kill.mean) : ""}</td>
         <td>${spread(kill)}</td>
         ${hasRef ? `<td class="primary">${delta(r.kill_mean_delta)}</td><td>${delta(r.kill_best_delta)}</td>` : ""}
-        <td class="group-start">${segment ? seconds(segment.best) : ""}</td>
-        <td>${segment ? seconds(segment.mean) : ""}</td>
+        <td class="group-start">${segment ? cellSeconds(segment.best) : ""}</td>
+        <td>${segment ? cellSeconds(segment.mean) : ""}</td>
         <td${most ? ` class="worst"` : ""}>${spread(segment)}</td>
         ${hasRef ? `<td>${delta(r.segment_mean_delta)}</td>` : ""}
         <td class="group-start">${partCell(r.travel, count)}</td>
@@ -151,23 +158,22 @@ export function statsBody(stats: Stats, filter: StatsFilter): string {
     })
     .join("");
   const refHead = (title: string, label: string) => (hasRef ? `<th title="${title}">${label}</th>` : "");
-  const note = periodNote(filter);
-  return `${totalLine(stats.rows, hasRef)}${variableLine(stats)}${countLine(stats, filter)}${note ? `<p class="hint">${note}</p>` : ""}<div class="table-scroll"><table class="stats">
+  return `${totalTiles(stats.rows, hasRef)}${variableLine(stats)}${countLine(stats, filter)}<div class="table-scroll"><table class="stats">
     <thead><tr>
       <th rowspan="2" class="camp">キャンプ</th>
-      <th rowspan="2" title="このキャンプを倒した試行の数">件数</th>
+      <th rowspan="2" title="このキャンプまで来て倒した試行の数">件数</th>
       <th colspan="${hasRef ? 5 : 3}" class="group group-start" title="試行の開始からの撃破時刻">撃破（累計）</th>
       <th colspan="${hasRef ? 4 : 3}" class="group group-start" title="前の撃破（1 つ目はキャンプの出現）からこのキャンプの撃破まで">区間</th>
       <th colspan="2" class="group group-start" title="殴り始めのある試行だけで出す。括弧は件数">移動・戦闘（平均 ± ばらつき）</th>
     </tr><tr>
-      <th class="group-start">ベスト</th><th>平均</th><th title="標準偏差。平均からふだんどれだけぶれるか">ばらつき</th>
+      <th class="group-start">ベスト</th><th>平均</th><th title="標準偏差。平均からふだんどれだけぶれるか">ばらつき（秒）</th>
       ${refHead("平均の撃破時刻がお手本より何秒遅いか（＋が遅れ）", "お手本差（平均）")}
       ${refHead("自己ベストの撃破時刻がお手本より何秒遅いか（＋が遅れ）", "お手本差（ベスト）")}
-      <th class="group-start">ベスト</th><th>平均</th><th title="標準偏差。一番大きいキャンプに「ばらつき最大」を付ける">ばらつき</th>
+      <th class="group-start">ベスト（秒）</th><th>平均（秒）</th><th title="標準偏差。一番大きいキャンプの行に左の太線を付ける">ばらつき（秒）</th>
       ${refHead("平均の区間がお手本の区間より何秒長いか（＋が遅れ）", "お手本差（平均）")}
-      <th class="group-start" title="前の撃破から殴り始めまで">移動</th><th title="殴り始めから撃破まで">戦闘</th>
+      <th class="group-start" title="前の撃破から殴り始めまで">移動（秒）</th><th title="殴り始めから撃破まで">戦闘（秒）</th>
     </tr></thead>
     <tbody>${body}</tbody>
   </table></div>
-  <p class="legend">※ ばらつきは標準偏差（秒）。平均 ± ばらつきの幅に、だいたい 3 回に 2 回が入る。累計のばらつきは前のキャンプの分も積み上がるので、キャンプごとの安定は区間のばらつきで見る。</p>`;
+  <p class="legend">※ ばらつきは標準偏差で、平均 ± ばらつきにだいたい 3 回に 2 回が入る。キャンプごとの安定は区間のばらつきで見る。</p>`;
 }

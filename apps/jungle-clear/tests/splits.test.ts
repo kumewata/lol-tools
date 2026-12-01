@@ -9,6 +9,8 @@ import {
   OWN_LEAD,
   breakdownLine,
   delta,
+  duration,
+  signed,
   ownSeek,
   routeRows,
   splitTable,
@@ -27,6 +29,10 @@ test("before a trial starts, the rows carry the selected reference's times", () 
   assert.ok(rows.every((r) => r.total_delta === null && r.segment_delta === null));
   // No reference: empty rows, as before.
   assert.ok(routeRows(["blue"], null).every((r) => r.ref_kill === null));
+  // Where each fight start came from, as once a trial runs (印・被弾・手入力).
+  const sourced = routeRows(["blue", "gromp"], { kills: [79, 90.8], fight_starts: [56, 80], fight_start_sources: ["mark", null] });
+  assert.deepEqual(sourced.map((r) => r.ref_start_source), ["mark", null]);
+  assert.match(splitTable(sourced, {}), /0:56\.0[^]*?<span class="source"/);
   assert.match(splitTable(rows, {}), /1:19\.0/);
 });
 
@@ -81,6 +87,16 @@ const killed = (over: Partial<SplitRow> = {}): SplitRow => ({
 const bodyRows = (html: string) => html.split("<tbody>")[1].split("<tr").slice(1);
 const gapTitles = (html: string) => [...html.matchAll(/class="gap" title="([^"]*)"/g)].map((m) => m[1]);
 
+test("deltas always carry a sign, with the minus sign U+2212 and no sign on 0.0", () => {
+  assert.equal(signed(1.24), "+1.2");
+  assert.equal(signed(-0.4), "−0.4");
+  assert.equal(signed(-0.04), "0.0");
+  assert.equal(signed(0), "0.0");
+  assert.equal(delta(-2.5), `<span class="faster">−2.5</span>`);
+  // Seconds in a sentence have a space before the unit (DESIGN.md「時刻と数字の書き方」).
+  assert.equal(duration(0.6), "0.6 秒");
+});
+
 test("only deltas beyond the 0.5 s noise are colored", () => {
   assert.match(delta(0.5), /class="even"/);
   assert.match(delta(-0.5), /class="even"/);
@@ -121,18 +137,28 @@ test("each missing value says which side lacks what", () => {
 test("an unsplit worst segment points at the side that lacks the fight start", () => {
   const rows = [killed({ ref_hit: null, ref_travel: null, ref_fight: null, hit_delta: null, travel_delta: null, fight_delta: null })];
   const html = splitTable(rows, { loss: { index: 0, part: "segment", seconds: 2, segment_delta: 2 } });
-  assert.match(html, /お手本の編集で殴り始めを入れると分けられる/);
+  assert.match(html, /お手本の一覧の「直す」で殴り始めを入れると分けられる/);
   assert.doesNotMatch(html, /印 A を打つと分けられる/);
   const own = [killed({ hit: null, start_source: null, travel: null, fight: null, hit_delta: null, travel_delta: null, fight_delta: null })];
   const ownHtml = splitTable(own, { loss: { index: 0, part: "segment", seconds: 2, segment_delta: 2 } });
   assert.match(ownHtml, /印 A を打つと分けられる/);
-  assert.doesNotMatch(ownHtml, /お手本の編集で殴り始めを入れると/);
+  assert.doesNotMatch(ownHtml, /「直す」で殴り始めを入れると/);
+});
+
+test("the worst-segment line writes deltas without a unit and camp names next to their particles", () => {
+  const rows = [killed({ overlap: 0.6, leave: 79 }), killed({ camp: "gromp", travel_delta: 1.1, fight_delta: 0.2 })];
+  const html = splitTable(rows, { loss: { index: 1, part: "travel", seconds: 1.1, segment_delta: 1.3 } }).replace(/<[^>]+>/g, "");
+  assert.match(html, /一番損した区間: グロンプ 移動で \+1\.1（区間 \+1\.3）/);
+  assert.doesNotMatch(html, /[+−]\d+\.\d 秒/);
+  // "青バフは早めに離れている", not "青バフ は".
+  assert.match(html, /次: 青バフは早めに離れている（重なり 0\.6 秒）/);
 });
 
 test("the overall delta is split into travel and fight before the worst segment", () => {
   const rows = [killed({ total_delta: 1 }), killed({ camp: "gromp", total_delta: 7.1 })];
   const line = breakdownLine(rows, { total: 7.1, travel: -0.4, fight: 7.5, unsplit: 0 });
-  assert.equal(line.replace(/<[^>]+>/g, ""), "総合差 +7.1 = 移動 -0.4 / 戦闘 +7.5");
+  // The heading above already shows the total, so the line only splits it.
+  assert.equal(line.replace(/<[^>]+>/g, ""), "総合差の内訳: 移動 −0.4 / 戦闘 +7.5");
   const html = splitTable(rows, {
     breakdown: { total: 7.1, travel: -0.4, fight: 7.5, unsplit: 0 },
     loss: { index: 1, part: "travel", seconds: 1.1, segment_delta: 2.2 },

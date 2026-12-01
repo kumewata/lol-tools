@@ -37,7 +37,12 @@ export type SplitRow = {
  */
 export function routeRows(
   camps: Camp[],
-  reference: { kills: number[]; fight_starts: (number | null)[] } | null,
+  reference: {
+    kills: number[];
+    fight_starts: (number | null)[];
+    /** Missing for references saved before the source was kept. */
+    fight_start_sources?: (StartSource | null)[];
+  } | null,
 ): SplitRow[] {
   return camps.map((camp, i) => ({
     camp,
@@ -52,7 +57,7 @@ export function routeRows(
     actual_travel: null,
     ref_kill: reference?.kills[i] ?? null,
     ref_hit: reference?.fight_starts[i] ?? null,
-    ref_start_source: null,
+    ref_start_source: reference?.fight_start_sources?.[i] ?? null,
     ref_segment: null,
     ref_travel: null,
     ref_fight: null,
@@ -78,7 +83,7 @@ const CHECKS = {
   fight: "スキル順・使い忘れ／AA キャンセル・リセット／スマイトのタイミング／立ち位置・まとめ方／レベルやアイテムの違い",
 };
 const LEGEND =
-  "色は 0.5 秒を超える差だけ（赤 = お手本より遅い、緑 = 速い）。0.5 秒以下は誤差として灰色にする。殴り始めは、印（A）がなければ被弾開始で代用しているので約 0.7 秒遅れる。";
+  "赤はお手本より遅い、緑は速い差で、0.5 秒以下は誤差として灰色。殴り始めは、印（A）がなければ被弾開始で代用するので約 0.7 秒遅れる。";
 
 export const CAMP_LABELS: Record<Camp, string> = {
   blue: "青バフ",
@@ -141,15 +146,44 @@ export function trialSummaryLabel(t: TrialSummary): string {
   ].join(" ・ ");
 }
 
+/** Seconds in a sentence: "12.3 秒" (DESIGN.md「時刻と数字の書き方」). */
 export function duration(seconds: number | null): string {
-  return seconds === null ? "" : `${seconds.toFixed(1)}秒`;
+  return seconds === null ? "" : `${seconds.toFixed(1)} 秒`;
+}
+
+/** Seconds in a table cell: the unit is in the column head. */
+export function cellSeconds(seconds: number | null): string {
+  return seconds === null ? "" : seconds.toFixed(1);
+}
+
+/**
+ * A difference to one decimal, always signed: "+1.2", "−0.4" (U+2212), and
+ * "0.0" without a sign once it rounds to zero.
+ */
+export function signed(seconds: number): string {
+  const tenths = Math.round(seconds * 10);
+  const sign = tenths > 0 ? "+" : tenths < 0 ? "−" : "";
+  return `${sign}${(Math.abs(tenths) / 10).toFixed(1)}`;
+}
+
+/**
+ * A number tile (DESIGN.md「数字のまとめ（タイル）」): the label above, the
+ * number, then what it is compared with, each with its sign.
+ */
+export function tile(label: string, value: string, subs: string[] = []): string {
+  return `<div class="tile"><span class="tile-label">${label}</span><strong>${value}</strong>${subs
+    .map((s) => `<span class="tile-sub">${s}</span>`)
+    .join("")}</div>`;
+}
+
+export function tileRow(tiles: string[]): string {
+  return `<div class="tiles">${tiles.join("")}</div>`;
 }
 
 export function delta(seconds: number | null): string {
   if (seconds === null) return "";
   const cls = seconds > NOISE ? "slower" : seconds < -NOISE ? "faster" : "even";
-  const sign = seconds > 0 ? "+" : "";
-  return `<span class="${cls}">${sign}${seconds.toFixed(1)}</span>`;
+  return `<span class="${cls}">${signed(seconds)}</span>`;
 }
 
 export function escapeHtml(text: string): string {
@@ -162,7 +196,7 @@ export function escapeHtml(text: string): string {
 type Gap = "own_start" | "ref_start" | "leave" | "previous_leave" | "first";
 const GAP_TITLES: Record<Gap, string> = {
   own_start: "自分の殴り始めがない（被弾を検知できなかった）。録画で A を打つと出る",
-  ref_start: "お手本にこのキャンプの殴り始めがない。お手本の編集で入れると出る",
+  ref_start: "お手本にこのキャンプの殴り始めがない。お手本の一覧の「直す」で入れると出る",
   leave: "離脱開始の印がない。録画で D を打つと出る",
   previous_leave: "前のキャンプに離脱開始の印がない。録画で D を打つと出る",
   first: "1 つ目のキャンプには前のキャンプがない",
@@ -255,24 +289,28 @@ export function deltaSummary(rows: SplitRow[]): string {
   return latest ? `${latest.label} ${delta(latest.seconds)}` : "";
 }
 
-/** "総合差 +7.1 = 移動 -0.4 / 戦闘 +7.5": where the overall delta went, before naming one segment. */
+/**
+ * "総合差の内訳: 移動 −0.4 / 戦闘 +7.5": where the delta went, before naming one
+ * segment. The heading above (the trial's title or summary) already shows the
+ * delta itself, so it is not repeated here.
+ */
 export function breakdownLine(rows: SplitRow[], b: Breakdown | null | undefined): string {
   const latest = latestDelta(rows);
   if (!b || !latest) return "";
-  const head = `${latest.label} ${delta(b.total)}`;
+  const head = `${latest.label}の内訳:`;
   if (!rows.some((r) => r.travel_delta !== null)) {
-    return `<p class="breakdown">${head}（殴り始めがないので移動/戦闘には分けられない）</p>`;
+    return `<p class="breakdown">${head} 殴り始めがないので、移動と戦闘には分けられない</p>`;
   }
   const parts = [`移動 ${delta(b.travel)}`, `戦闘 ${delta(b.fight)}`];
   if (Math.abs(b.unsplit) >= 0.05) parts.push(`分けられない区間 ${delta(b.unsplit)}`);
-  return `<p class="breakdown">${head} = ${parts.join(" / ")}</p>`;
+  return `<p class="breakdown">${head} ${parts.join(" / ")}</p>`;
 }
 
 /** Why the worst segment cannot be split, and what would split it. */
 function unsplitReason(row: SplitRow): string {
   const why = [];
   if (row.hit === null) why.push("自分の殴り始めがない。録画で印 A を打つと分けられる");
-  if (row.ref_hit === null) why.push("お手本にこのキャンプの殴り始めがない。お手本の編集で殴り始めを入れると分けられる");
+  if (row.ref_hit === null) why.push("お手本にこのキャンプの殴り始めがない。お手本の一覧の「直す」で殴り始めを入れると分けられる");
   return `移動/戦闘は分けられない（${why.join("。")}）`;
 }
 
@@ -282,17 +320,18 @@ export function nextCheck(rows: SplitRow[], loss: Loss): string {
   const here = CAMP_LABELS[row.camp];
   if (loss.part === "segment") return "";
   if (row.start_source === "hit" && sourcesDiffer(row)) {
-    return `${here} の殴り始めは被弾で推定（約 0.7 秒遅い）なので、録画で A を打って確かめる`;
+    // No space between a camp name and its particle (Japanese next to Japanese).
+    return `${here}の殴り始めは被弾で推定（約 0.7 秒遅い）なので、録画で A を打って確かめる`;
   }
   if (loss.part === "fight") return `殴り始めの 1 秒前から見て、スキル順・使い忘れと AA キャンセルを確かめる`;
   const previous = loss.index > 0 ? rows[loss.index - 1] : null;
-  if (!previous) return `開始から ${here} を殴り始めるまでの道すじと湧き待ちを見る`;
+  if (!previous) return `開始から${here}を殴り始めるまでの道すじと湧き待ちを見る`;
   const from = CAMP_LABELS[previous.camp];
-  if (previous.overlap === null) return `${from} の離脱開始（D）を打つと、離れるのが遅いのか道すじなのかが分かる`;
+  if (previous.overlap === null) return `${from}の離脱開始（D）を打つと、離れるのが遅いのか道すじなのかが分かる`;
   if (previous.overlap <= NOISE) {
-    return `${from} を倒しきる前に ${here} へ歩き出す（重なり ${duration(previous.overlap)}）`;
+    return `${from}を倒しきる前に${here}へ歩き出す（重なり ${duration(previous.overlap)}）`;
   }
-  return `${from} は早めに離れている（重なり ${duration(previous.overlap)}）。道すじと、着いてから殴り始めるまでの間を見る`;
+  return `${from}は早めに離れている（重なり ${duration(previous.overlap)}）。道すじと、着いてから殴り始めるまでの間を見る`;
 }
 
 /** One line naming the segment that lost the most to the reference, and what to check there. */
@@ -312,13 +351,14 @@ function lossLine<R extends SplitRow>(rows: R[], options: SplitTableOptions<R>):
       : ` <button type="button" class="link" data-ref-video="${refAt}">お手本の動画で見る</button>`;
   const action = (options.lossAction?.(loss, row) ?? "") + refAction;
   if (loss.part === "segment") {
-    return `<p class="loss">一番損した区間: ${where} 区間で ${delta(loss.seconds)} 秒（${unsplitReason(row)}）${action}</p>`;
+    // A delta has no unit (DESIGN.md「時刻と数字の書き方」), as in （区間 +1.2）.
+    return `<p class="loss">一番損した区間: ${where} 区間で ${delta(loss.seconds)}（${unsplitReason(row)}）${action}</p>`;
   }
   const other = loss.part === "travel" ? row.fight_delta : row.travel_delta;
   const what =
     other !== null && Math.abs(other - loss.seconds) < 0.05
-      ? `移動と戦闘で 各 ${delta(loss.seconds)} 秒`
-      : `${PART_LABELS[loss.part]}で ${delta(loss.seconds)} 秒`;
+      ? `移動と戦闘で 各 ${delta(loss.seconds)}`
+      : `${PART_LABELS[loss.part]}で ${delta(loss.seconds)}`;
   return `<p class="loss">一番損した区間: ${where} ${what}（区間 ${delta(loss.segment_delta)}）${action}</p>
     <p class="loss-check">次: ${nextCheck(rows, loss)}</p>
     <details class="loss-check"><summary>ほかの候補</summary>${CHECKS[loss.part]}</details>`;
@@ -362,9 +402,9 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
       const startDelta = (value: number | null, mark = "") =>
         reached && ref && refStarts ? cell(value === null ? null : `${delta(value)}${mark}`, [ownGap, refGap]) : "";
       const differ = sourcesDiffer(r) ? DIFFERENT_SOURCES : "";
-      const ownPart = (value: number | null) => (reached ? cell(value === null ? null : duration(value), [ownGap]) : "");
+      const ownPart = (value: number | null) => (reached ? cell(value === null ? null : cellSeconds(value), [ownGap]) : "");
       const refPart = (value: number | null) =>
-        ref && refStarts ? cell(value === null ? null : duration(value), [refGap]) : "";
+        ref && refStarts ? cell(value === null ? null : cellSeconds(value), [refGap]) : "";
       const previous = i > 0 ? rows[i - 1] : null;
       const at = options.refVideo ? rowSeconds(r, options.refVideo.offset) : { kill: null, start: null };
       const refKill = ref ? refVideoLink(clock(r.ref_kill), at.kill, "撃破の 5 秒前") : "";
@@ -374,7 +414,7 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
       const actual = !reached
         ? ""
         : previous
-          ? cell(r.actual_travel === null ? null : duration(r.actual_travel), [previous.leave === null && "previous_leave", ownGap])
+          ? cell(r.actual_travel === null ? null : cellSeconds(r.actual_travel), [previous.leave === null && "previous_leave", ownGap])
           : cell(null, ["first"]);
       return `<tr${options.rowAttrs ? ` ${options.rowAttrs(r)}` : ""}${i === options.loss?.index ? " data-worst" : ""}>
         <td class="camp">${CAMP_LABELS[r.camp]}</td>
@@ -388,20 +428,20 @@ export function splitTable<R extends SplitRow>(rows: R[], options: SplitTableOpt
         <td class="group-start">${delta(r.segment_delta)}</td>
         <td>${startDelta(r.travel_delta, differ)}</td>
         <td>${startDelta(r.fight_delta, differ)}</td>
-        <td class="detail group-start sub">${duration(r.segment)}</td>
+        <td class="detail group-start sub">${cellSeconds(r.segment)}</td>
         <td class="detail sub">${ownPart(r.travel)}</td>
         <td class="detail sub">${ownPart(r.fight)}</td>
-        <td class="detail sub">${duration(r.ref_segment)}</td>
+        <td class="detail sub">${cellSeconds(r.ref_segment)}</td>
         <td class="detail sub">${refPart(r.ref_travel)}</td>
         <td class="detail sub">${refPart(r.ref_fight)}</td>
-        <td class="detail sub">${reached ? cell(r.overlap === null ? null : duration(r.overlap), ["leave"]) : ""}</td>
+        <td class="detail sub">${reached ? cell(r.overlap === null ? null : cellSeconds(r.overlap), ["leave"]) : ""}</td>
         <td class="detail sub">${actual}</td>
       </tr>`;
     })
     .join("");
   const noRefStarts =
     hasRef && !refStarts
-      ? `<p class="hint">お手本に殴り始めがないので、殴り始めの累計差と移動差・戦闘差は出ない（お手本の編集で殴り始めを入れると出る）</p>`
+      ? `<p class="hint">お手本に殴り始めがないので、殴り始めの累計差と移動差・戦闘差は出ない（お手本の一覧の「直す」で殴り始めを入れると出る）</p>`
       : "";
   return `${breakdownLine(rows, options.breakdown)}${lossLine(rows, options)}${noRefStarts}<div class="table-scroll"><table>
     <thead><tr>

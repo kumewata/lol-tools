@@ -27,22 +27,24 @@ export function routeLocks(
   use: RouteUse | undefined,
   state: { selected: string; running: string | null },
 ): { reorder: string | null; delete: string | null; deleteTrials: number } {
+  // Said to the user (in the button's tooltip and the delete dialog), so in
+  // the polite form (DESIGN.md「文言」).
   if (route.builtin || !use) {
-    const fixed = "組み込みのルートは変えられない";
+    const fixed = "組み込みのルートは変えられません。";
     return { reorder: fixed, delete: fixed, deleteTrials: 0 };
   }
   const used = describeUse(use);
   const running = state.running === route.id;
   const reorder = running
-    ? "いま走っている試行のルート。別のルートを選んでから直す"
+    ? "いま走っている試行のルートです。別のルートを選んでから直してください。"
     : used
-      ? `${used}が使っているので、順番は直せない（名前は変えられる）`
+      ? `${used}が使っているので、順番は直せません（名前は変えられます）。`
       : null;
   const remove =
     state.selected === route.id || running
-      ? "いま選んでいるルート。別のルートを選んでから消す"
+      ? "いま選んでいるルートです。別のルートを選んでから消してください。"
       : use.references.length
-        ? `お手本${use.references.map((n) => `「${n}」`).join("")}が使っているので消せない。お手本を先に消すか、別のルートで作り直す`
+        ? `お手本${use.references.map((n) => `「${n}」`).join("")}が使っているので消せません。お手本を先に消すか、別のルートで作り直してください。`
         : null;
   return { reorder, delete: remove, deleteTrials: use.trials };
 }
@@ -61,6 +63,8 @@ type Options = {
 };
 
 const campLine = (camps: Camp[]) => camps.map((c) => CAMP_LABELS[c]).join(" → ");
+/** The same in the list, where a camp name never breaks in the middle (赤バ／フ). */
+const campLineHtml = (camps: Camp[]) => camps.map((c) => `<span class="nowrap">${CAMP_LABELS[c]}</span>`).join(" → ");
 
 /** The route list's items, with the buttons each route allows. */
 export function routeListHtml(routes: Route[], uses: RouteUse[], state: { selected: string; running: string | null }): string {
@@ -75,7 +79,7 @@ export function routeListHtml(routes: Route[], uses: RouteUse[], state: { select
         : `<span class="row-actions"><button type="button" class="link" data-route-edit="rename" data-route="${escapeHtml(r.id)}" title="名前はいつでも変えられる">名前を変える</button>` +
           `<button type="button" class="link" data-route-edit="reorder" data-route="${escapeHtml(r.id)}"${locks.reorder ? ` disabled title="${escapeHtml(locks.reorder)}"` : ` title="キャンプの順番を作り直す"`}>順番を直す</button>` +
           `<button type="button" class="link danger" data-route-edit="delete" data-route="${escapeHtml(r.id)}"${locks.delete ? ` disabled title="${escapeHtml(locks.delete)}"` : ` title="このルートを消す"`}>消す</button></span>`;
-      return `<li${r.id === state.selected ? ` class="selected"` : ""}><span class="row-main"><strong>${escapeHtml(r.name)}</strong> <span class="hint">${campLine(r.camps)} ・ ${escapeHtml(info)}</span></span>${buttons}</li>`;
+      return `<li${r.id === state.selected ? ` class="selected"` : ""}><span class="row-main"><strong>${escapeHtml(r.name)}</strong> <span class="hint">${campLineHtml(r.camps)} ・ ${escapeHtml(info)}</span></span>${buttons}</li>`;
     })
     .join("");
 }
@@ -94,7 +98,7 @@ function open(opts: Options, action: "rename" | "delete", id: string) {
   const withTrials = $<HTMLInputElement>("route-dialog-with-trials");
   withTrials.checked = false;
   $("route-dialog-trials-field").hidden = action !== "delete" || locks.deleteTrials === 0 || locks.delete !== null;
-  $("route-dialog-trials-text").textContent = `このルートの試行 ${locks.deleteTrials} 件をすべて消してからルートを消す`;
+  $("route-dialog-trials-text").textContent = `このルートの試行 ${locks.deleteTrials} 件もすべて消します`;
   const ok = $<HTMLButtonElement>("route-dialog-ok");
   ok.className = action === "delete" ? "danger" : "primary";
   if (action === "rename") {

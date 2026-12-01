@@ -107,7 +107,7 @@
         <ul>
           <li><strong>名前を変える</strong>：いつでも変えられる。試行とお手本はそのまま残る。</li>
           <li><strong>順番を直す</strong>：そのルートの試行とお手本がないときだけ使える。試行はキャンプの順番で撃破を数えるので、使われているルートの順番を変えると過去の試行のキャンプ名がずれる。違う順番で回るなら、新しいルートを作る。</li>
-          <li><strong>消す</strong>：いま選んでいるルートとお手本があるルートは消せない（お手本を先に消すか、別のルートで作り直す）。試行があるルートは、試行を「ルートを変える」で別のルートへ移してから消すか、「このルートの試行をすべて消してからルートを消す」に印を付けて試行ごと消す。試行ごと消すと元に戻せない。録画ファイルは消さない。</li>
+          <li><strong>消す</strong>：いま選んでいるルートとお手本があるルートは消せない（お手本を先に消すか、別のルートで作り直す）。試行があるルートは、試行を「ルートを変える」で別のルートへ移してから消すか、ダイアログの「このルートの試行 N 件もすべて消します」に印を付けて試行ごと消す。試行ごと消すと元に戻せない。録画ファイルは消さない。</li>
         </ul>
         <h4>記録しない練習</h4>
         <p>
@@ -119,7 +119,7 @@
         </ul>
         <h4>湧く前の撃破の除外</h4>
         <p>
-          キャンプが湧く前のゴールドの増加（リセット直後の購入の取り消しや売却）は、撃破にしない。前の版で記録された湧く前の撃破は、表と集計でその撃破から先を数えず、「これまでの試行」に「湧く前の撃破 N 件を除外」と出す。そうした試行はお手本にできない。
+          キャンプが湧く前のゴールドの増加（リセット直後の購入の取り消しや売却）は、撃破にしない。前の版で記録された湧く前の撃破は、表と集計でその撃破から先を数えず、「これまでの試行」に「誤検出を除外」と出す。そうした試行はお手本にできない。
         </p>
       </section>
 
@@ -188,7 +188,7 @@
         <ul>
           <li><strong>チャンピオン</strong>：すべて、チャンピオンごと、不明（記録できなかった試行）から選ぶ。</li>
           <li><strong>期間</strong>：すべて、今日、直近 10 回、直近 30 回から選ぶ。</li>
-          <li><strong>中断した試行</strong>：既定は完走だけを数える。「中断した試行も到達したキャンプまで含める」をチェックすると、中断した試行も倒したキャンプまで数える。</li>
+          <li><strong>中断した試行</strong>：既定は完走だけを数える。「中断した試行も到達したキャンプまで含める」をチェックすると、中断した試行も倒したキャンプまで数える。表の各キャンプの件数は、そのキャンプまで来た試行の数になる。</li>
         </ul>
         <p>
           「直近 N 回」は、いま数えている試行の新しい方から N 件である。完走だけなら完走から、中断を含めるなら完走と中断を合わせて数える。有効な撃破のない試行（湧く前の撃破しかない試行）と計測中の試行は数えない。
@@ -281,7 +281,10 @@
       </form>
     </dialog>
 
-    <p id="error" class="error" hidden></p>
+    <div id="error" class="error error-band" role="alert" hidden>
+      <span id="error-text" class="error-text"></span>
+      <button id="error-close" type="button" class="link error-close">閉じる</button>
+    </div>
     <p id="mode-notice" class="mode-notice" hidden></p>
     <!-- The page in three parts (DESIGN.md「節の並び」), after the bands so
          they stay next to the header. Not sticky: the start of 振り返る and
@@ -293,7 +296,10 @@
     </nav>
 
     <main>
-      <section id="group-now">
+      <section id="group-now" tabindex="-1">
+        <!-- The name of the first part, for screen readers' list of headings
+             (振り返る and 準備 show theirs; いま is the top of the page). -->
+        <span class="visually-hidden" role="heading" aria-level="2">いま</span>
         <h2 id="trial-title">現在の試行</h2>
         <div id="current"></div>
         <div id="current-actions" class="actions">
@@ -303,7 +309,7 @@
       </section>
 
       <div id="group-review" class="page-group">
-        <span class="page-group-name">振り返る</span>
+        <span class="page-group-name" role="heading" aria-level="2">振り返る</span>
         <a href="#group-now">↑ いま</a>
         <a href="#group-prep">↓ 準備</a>
       </div>
@@ -330,7 +336,7 @@
           <label title="ヘッダーのルートとは別に選べる">推移のルート <select id="trend-route"></select></label>
           <label>チャンピオン <select id="trend-champion"></select></label>
           <label title="最初の何回と直近の何回の平均を比べるか">比べる回数 <select id="trend-n"></select></label>
-          <label id="trend-reference-field">お手本 <select id="trend-reference"></select></label>
+          <label id="trend-reference-field" title="ヘッダーのお手本とは別に選べる">推移のお手本 <select id="trend-reference"></select></label>
         </div>
         <div id="trend-body"></div>
       </section>
@@ -389,7 +395,7 @@
       </section>
 
       <div id="group-prep" class="page-group">
-        <span class="page-group-name">準備</span>
+        <span class="page-group-name" role="heading" aria-level="2">準備</span>
         <a href="#group-now">↑ いま</a>
         <a href="#group-review">↑ 振り返る</a>
       </div>
@@ -404,12 +410,17 @@
           <button id="reference-cancel" type="button">キャンセル</button>
         </p>
         <p class="hint">
-          各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めの時刻は任意で、入れたキャンプだけ移動・戦闘をお手本と比べる。
-          お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。動画で最初のキャンプを殴り始めた瞬間に止めて、その動画の時刻を入れる。お手本に最初のキャンプの殴り始めがなければ、キャンプが出現した瞬間（0:55、グロンプは 1:07）で合わせる。
+          各キャンプを倒したゲーム内時刻を入れる（例: 1:42.3）。殴り始めと YouTube の動画は任意で、入れると移動・戦闘の比較とお手本の場面が出る。
         </p>
-        <p class="hint">
-          「動画を見ながら入力」で、URL の動画をここで再生しながらキーで入れられる。最初のキャンプを殴り始めた瞬間に <kbd>S</kbd>（そこを 0:55 とする）、撃破のたびに <kbd>K</kbd>、殴り始めは <kbd>A</kbd>（任意）。ルートの順に、空いている欄へ入る。間違えたら <kbd>Z</kbd> で 1 つ戻すか、欄を直接直す。
-        </p>
+        <details class="help">
+          <summary>動画の時刻の合わせ方と「動画を見ながら入力」</summary>
+          <p class="hint">
+            お手本の YouTube 動画を入れると、表のお手本の撃破・殴り始めを押してその場面を見られる。動画で最初のキャンプを殴り始めた瞬間に止めて、その動画の時刻を入れる。お手本に最初のキャンプの殴り始めがなければ、キャンプが出現した瞬間（0:55、グロンプは 1:07）で合わせる。
+          </p>
+          <p class="hint">
+            「動画を見ながら入力」で、URL の動画をここで再生しながらキーで入れられる。最初のキャンプを殴り始めた瞬間に <kbd>S</kbd>（そこを 0:55 とする）、撃破のたびに <kbd>K</kbd>、殴り始めは <kbd>A</kbd>（任意）。ルートの順に、空いている欄へ入る。間違えたら <kbd>Z</kbd> で 1 つ戻すか、欄を直接直す。
+          </p>
+        </details>
         <form id="reference-form">
           <div id="reference-fields" class="fields"></div>
           <label>名前 <input id="reference-name" placeholder="お手本" /></label>
@@ -451,6 +462,9 @@
             </div>
           </fieldset>
           <button id="reference-submit" class="primary" type="submit">保存して選ぶ</button>
+          <div id="reference-form-error" class="error error-band" role="alert" hidden>
+            <span class="error-text"></span><button type="button" class="link error-close">閉じる</button>
+          </div>
         </form>
         <h3>この試行をお手本にする</h3>
         <p class="hint">
@@ -460,13 +474,16 @@
           <select id="reference-trial"></select>
           <label>名前 <input id="reference-trial-name" placeholder="お手本" /></label>
           <button class="primary" type="submit">お手本にして選ぶ</button>
+          <div id="reference-trial-form-error" class="error error-band" role="alert" hidden>
+            <span class="error-text"></span><button type="button" class="link error-close">閉じる</button>
+          </div>
         </form>
       </section>
 
       <section>
         <h2>ルート</h2>
         <p class="hint">
-          作ったルートは、名前をいつでも変えられる。キャンプの順番を直したり消したりできるのは、そのルートの試行とお手本がないときだけ（試行はキャンプの順番で撃破を数えるため）。組み込みのルートは変えられない。
+          作ったルートは、名前をいつでも変えられる。順番を直す・消すは、そのルートの試行とお手本がないときだけできる（組み込みのルートは変えられない）。
         </p>
         <ul id="route-list" class="route-list"></ul>
         <h3 id="route-form-title">ルートを作る</h3>
@@ -480,6 +497,9 @@
           <label id="route-name-field">名前 <input id="route-name" placeholder="例: 青始動 クルーグ抜き" /></label>
           <button id="route-clear" type="button">やり直す</button>
           <button id="route-submit" class="primary" type="submit">保存して選ぶ</button>
+          <div id="route-form-error" class="error error-band" role="alert" hidden>
+            <span class="error-text"></span><button type="button" class="link error-close">閉じる</button>
+          </div>
         </form>
       </section>
     </main>

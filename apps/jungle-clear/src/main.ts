@@ -6,6 +6,7 @@ import {
   type Camp,
   type Loss,
   type SplitRow,
+  type StartSource,
   type Status,
   CAMP_LABELS,
   STATUS_LABELS,
@@ -15,6 +16,7 @@ import {
   escapeHtml,
   installDetailToggle,
   routeRows,
+  signed,
   splitTable,
 } from "./splits";
 import { refVideoOption, setReference } from "./refplayer";
@@ -22,6 +24,7 @@ import { anchorLabel, parseClock, videoClock } from "./refvideo";
 import { installCapture, resetCapture } from "./captureui";
 import { installTrialEdit } from "./trialedit";
 import { saveThenReset } from "./form";
+import { errorMessage } from "./errors";
 import { deleteNote, referenceListHtml } from "./referenceedit";
 import { type Route, type RouteUse, installRouteEdit, routeListHtml, routeLocks } from "./routeedit";
 import { type ReviewRequest, lacksRecording, ownVideoRequest, refreshRecorded, trialOwnVideo } from "./ownvideo";
@@ -55,6 +58,8 @@ type Reference = {
   name: string;
   kills: number[];
   fight_starts: (number | null)[];
+  /** Where each fight start came from; empty for references saved before it was kept. */
+  fight_start_sources?: (StartSource | null)[];
   video_url: string | null;
   video_anchor: number | null;
   champion: string | null;
@@ -136,7 +141,7 @@ function trialLabel(t: TrialView): string {
   return [
     t.champion,
     `最終撃破 ${clock(lastKill(t))}`,
-    last == null ? null : `総合差 ${last > 0 ? "+" : ""}${last.toFixed(1)}`,
+    last == null ? null : `総合差 ${signed(last)}`,
     `殴り始めの印 ${attacks}/${t.kills.length}`,
   ]
     .filter(Boolean)
@@ -151,7 +156,7 @@ function keptKills(t: TrialView): number {
 /** Says why a trial's table stops early: a kill recorded before its camp spawned. */
 function earlyKillNote(t: TrialView): string {
   if (t.ignored_kills === 0) return "";
-  return `<span class="gap" title="キャンプが湧く前（0:55、グロンプは 1:07）の撃破は、ショップの返金などを撃破と誤検出したもの。その撃破から先は表と集計に入れない">湧く前の撃破 ${t.ignored_kills} 件を除外</span>`;
+  return `<span class="gap" title="キャンプが湧く前（0:55、グロンプは 1:07）の撃破 ${t.ignored_kills} 件は、ショップの返金などを撃破と誤検出したもの。その撃破から先は表と集計に入れない">誤検出を除外</span>`;
 }
 
 /** The "集計外" mark in a history entry's summary; the switch is inside the entry. */
@@ -304,9 +309,9 @@ function render(s: Snapshot) {
           // The actions sit in the line above 800px; at 800 and below they
           // fold into a "…" menu (a popover) so the line does not wrap.
           return `<details data-id="${t.id}"${openTrials.has(t.id) ? " open" : ""}${t.excluded ? ` class="excluded"` : ""}>
-            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], `${keptKills(t)}キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
+            <summary>${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status], t.status === "completed" ? "" : `${keptKills(t)} キャンプ`, `最終撃破 ${clock(lastKill(t))}`, deltaSummary(t.rows), earlyKillNote(t)].filter(Boolean).join(" ・ ")}${
               lacks ? ` <span class="no-recording" title="この試行に結び付いた録画が、録画のフォルダに見つからない">録画なし</span>` : ""
-            }${excludedBadge(t)}<button type="button" class="link row-menu-toggle" data-row-menu="trial-menu-${t.id}" aria-label="この試行の操作" aria-haspopup="menu" aria-expanded="false" title="この試行の操作">…</button><span class="row-menu" id="trial-menu-${t.id}" popover><span class="row-menu-title">${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status]].join(" ・ ")}</span>${review}<button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button><button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></span></summary>
+            }${excludedBadge(t)}<button type="button" class="link row-menu-toggle" data-row-menu="trial-menu-${t.id}" style="anchor-name: --trial-menu-${t.id}" aria-label="この試行の操作" aria-haspopup="menu" aria-expanded="false" title="この試行の操作">…</button><span class="row-menu" id="trial-menu-${t.id}" style="position-anchor: --trial-menu-${t.id}" popover><span class="row-menu-title">${[dateTime(t.started_at_ms), escapeHtml(t.champion ?? "チャンピオン不明"), STATUS_LABELS[t.status]].join(" ・ ")}</span>${review}<button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button><button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></span></summary>
             ${includeRow(t)}${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
           </details>`;
         })
@@ -396,10 +401,10 @@ function renderTrend(s: Snapshot) {
   const inHistory = (id: number) => s.history.some((t) => t.id === id);
   const html =
     trend.trials.length === 0
-      ? `<p class="hint">このルート${filter.champion === "all" ? "" : "とチャンピオン"}で完走した試行がまだない。${
+      ? `<p class="hint">${
           filter.champion === "all"
-            ? "練習ツールでこのルートをフルクリアすると、ここに出る。"
-            : "チャンピオンを「すべて」にするか、練習ツールでこのルートをフルクリアすると、ここに出る。"
+            ? "このルートで完走した試行がまだない（練習ツールでフルクリアすると出る）。"
+            : "このルートとチャンピオンで完走した試行がまだない（チャンピオンを「すべて」にすると、ほかの試行も出る）。"
         }</p>`
       : `${trendTiles(trend)}${trendNote(trend, filter.n)}<div class="trend-chart-box">${trendChart(trend, width)}</div>${
           trend.counted ? `<p class="legend">横は回、縦はクリアタイム。点を押すと試行を開く。</p>` : ""
@@ -476,17 +481,42 @@ function setStatsFilter(change: Partial<StatsFilter>) {
   if (latest) void call("set_stats_filter", { filter: { ...latest.stats_filter, ...change } });
 }
 
-/** Runs a command and renders its snapshot. Returns whether it succeeded. */
-async function call(command: string, args: Record<string, unknown> = {}): Promise<boolean> {
+/** Where the focus was when each error band opened, to go back to on 閉じる. */
+const focusBeforeError = new WeakMap<HTMLElement, HTMLElement>();
+
+/**
+ * Runs a command and renders its snapshot. Returns whether it succeeded.
+ * A failure is said in the band `errorAt` (next to the form that was used,
+ * DESIGN.md「エラー」), or in the page's band under the header.
+ */
+async function call(command: string, args: Record<string, unknown> = {}, errorAt = "error"): Promise<boolean> {
+  const band = $(errorAt);
   try {
     render(await invoke<Snapshot>(command, args));
-    $("error").hidden = true;
+    band.hidden = true;
+    if (errorAt !== "error") $("error").hidden = true;
     return true;
   } catch (err) {
-    $("error").textContent = String(err);
-    $("error").hidden = false;
+    band.querySelector(".error-text")!.textContent = errorMessage(command, err);
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      focusBeforeError.set(band, document.activeElement);
+    }
+    band.hidden = false;
+    if (errorAt !== "error") band.scrollIntoView({ block: "nearest" });
     return false;
   }
+}
+
+/** 閉じる on any error band: hide it and put the focus back where it was. */
+function installErrorClose() {
+  document.addEventListener("click", (e) => {
+    const close = (e.target as HTMLElement).closest(".error-close");
+    const band = close?.closest<HTMLElement>(".error-band");
+    if (!band) return;
+    band.hidden = true;
+    const back = focusBeforeError.get(band);
+    (back && back.isConnected ? back : $("group-now")).focus();
+  });
 }
 
 let routeDraft: Camp[] = [];
@@ -583,6 +613,7 @@ function renderRoutes(s: Snapshot) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   installDetailToggle();
+  installErrorClose();
   const guide = $<HTMLDialogElement>("guide");
   $("guide-open").addEventListener("click", () => guide.showModal());
   $("guide-close").addEventListener("click", () => guide.close());
@@ -603,11 +634,11 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("route-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (reorderingId !== null) {
-      if (await call("reorder_route", { routeId: reorderingId, camps: routeDraft })) setReordering(null);
+      if (await call("reorder_route", { routeId: reorderingId, camps: routeDraft }, "route-form-error")) setReordering(null);
       return;
     }
     await saveThenReset(
-      () => call("save_route", { name: $<HTMLInputElement>("route-name").value, camps: routeDraft }),
+      () => call("save_route", { name: $<HTMLInputElement>("route-name").value, camps: routeDraft }, "route-form-error"),
       () => {
         $<HTMLInputElement>("route-name").value = "";
         routeDraft = [];
@@ -638,8 +669,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       videoAnchor: $<HTMLInputElement>("reference-video-anchor").value,
     };
     if (editingId === null) {
-      await saveThenReset(() => call("save_reference", { form }), () => setEditing(null));
-    } else if (await call("update_reference", { id: editingId, form })) {
+      await saveThenReset(() => call("save_reference", { form }, "reference-form-error"), () => setEditing(null));
+    } else if (await call("update_reference", { id: editingId, form }, "reference-form-error")) {
       setEditing(null);
     }
   });
@@ -653,7 +684,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!id) return;
     const name = $<HTMLInputElement>("reference-trial-name");
     await saveThenReset(
-      () => call("reference_from_trial", { trialId: Number(id), name: name.value }),
+      () => call("reference_from_trial", { trialId: Number(id), name: name.value }, "reference-trial-form-error"),
       () => (name.value = ""),
     );
   });
@@ -689,6 +720,29 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("history").addEventListener("change", onIncludeChange);
   // The "…" menu of a history entry (800px and below): open it without
   // toggling the entry, and close it once one of its actions is chosen.
+  // A press outside an open "…" menu only closes the menu: the click that
+  // follows must not also open the trial under the pointer (Kiba's Windows
+  // check of e5b44f5). Light dismiss closes the menu on pointerdown.
+  let swallowClick = false;
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      const open = document.querySelector(".row-menu:popover-open");
+      const target = e.target as HTMLElement;
+      swallowClick = !!open && !open.contains(target) && !target.closest("button[data-row-menu]") && !!target.closest("summary");
+    },
+    true,
+  );
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!swallowClick) return;
+      swallowClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
   // Pressing "…" while its menu is open closes it on pointerdown (light
   // dismiss); remember that, so the click does not open it again.
   $("history").addEventListener(
@@ -741,7 +795,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     describe: (id) => {
       const t = latest?.history.find((h) => h.id === id);
       return t
-        ? [dateTime(t.started_at_ms), t.champion ?? "チャンピオン不明", STATUS_LABELS[t.status], `${keptKills(t)}キャンプ`, `最終撃破 ${clock(lastKill(t))}`].join(" ・ ")
+        ? [dateTime(t.started_at_ms), t.champion ?? "チャンピオン不明", STATUS_LABELS[t.status], `${keptKills(t)} キャンプ`, `最終撃破 ${clock(lastKill(t))}`].join(" ・ ")
         : "";
     },
     call,

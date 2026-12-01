@@ -355,7 +355,8 @@ pub fn parse_champion(text: &str) -> Option<String> {
 /// Parses "1:42.3", "01:42", or "102.3" into seconds.
 pub fn parse_clock(text: &str) -> Result<f64, String> {
     let text = text.trim();
-    let bad = || format!("時刻として読めません: {text:?}（例: 1:42.3）");
+    // The value as typed, in 「」 (not Rust's debug quotes), as DESIGN.md「エラー」.
+    let bad = || format!("「{text}」は時刻として読めません（例: 1:42.3）");
     let seconds = match text.split_once(':') {
         Some((m, s)) => {
             let m: u32 = m.parse().map_err(|_| bad())?;
@@ -383,18 +384,24 @@ pub fn parse_reference_times(
     if starts.len() != kills.len() {
         return Err("キャンプの数だけ時刻を入れてください".into());
     }
+    // Errors name the field: which camp (in the form's order) and which time.
+    let at = |i: usize, what: &'static str| {
+        move |e: String| format!("{} つ目のキャンプの{what}: {e}", i + 1)
+    };
     let kills = kills
         .iter()
-        .map(|t| parse_clock(t))
+        .enumerate()
+        .map(|(i, t)| parse_clock(t).map_err(at(i, "撃破")))
         .collect::<Result<Vec<_>, _>>()?;
     if kills.windows(2).any(|w| w[1] <= w[0]) {
         return Err("撃破時刻はキャンプの順に増えていく必要があります".into());
     }
     let starts = starts
         .iter()
-        .map(|t| match t.trim() {
+        .enumerate()
+        .map(|(i, t)| match t.trim() {
             "" => Ok(None),
-            t => parse_clock(t).map(Some),
+            t => parse_clock(t).map(Some).map_err(at(i, "殴り始め")),
         })
         .collect::<Result<Vec<_>, _>>()?;
     if starts
@@ -432,7 +439,7 @@ pub fn youtube_video_id(url: &str) -> Result<String, String> {
     let url = url.trim();
     let bad = || {
         format!(
-            "YouTube の動画の URL として読めません: {url:?}（例: https://www.youtube.com/watch?v=xxxxxxxxxxx）"
+            "「{url}」は YouTube の動画の URL として読めません（例: https://www.youtube.com/watch?v=xxxxxxxxxxx）"
         )
     };
     let scheme = url.find("://").map_or(0, |i| i + 3);
@@ -489,7 +496,7 @@ pub fn youtube_url_at(id: &str, seconds: f64) -> String {
 /// "-" (the video starts after the trial's 0:00).
 pub fn parse_video_time(text: &str) -> Result<f64, String> {
     let text = text.trim();
-    let bad = || format!("動画の時刻として読めません: {text:?}（例: 1:02:03、3:15、-0:05）");
+    let bad = || format!("「{text}」は動画の時刻として読めません（例: 1:02:03、3:15、-0:05）");
     let (sign, body) = match text.strip_prefix('-') {
         Some(body) => (-1.0, body.trim()),
         None => (1.0, text),
@@ -813,6 +820,22 @@ mod tests {
         assert!(parse_reference_times(&strings(&["1:20", "1:10"]), &strings(&["", ""])).is_err());
         assert!(parse_reference_times(&strings(&["1:20"]), &strings(&[])).is_err());
         assert!(parse_reference_times(&strings(&["1:20"]), &strings(&["x"])).is_err());
+    }
+
+    #[test]
+    fn reference_time_errors_name_the_field_and_quote_the_value() {
+        let strings = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            parse_reference_times(
+                &strings(&["1:20", "1:40", "1:6x.2"]),
+                &strings(&["", "", ""])
+            ),
+            Err("3 つ目のキャンプの撃破: 「1:6x.2」は時刻として読めません（例: 1:42.3）".into())
+        );
+        assert_eq!(
+            parse_reference_times(&strings(&["1:20"]), &strings(&["x"])),
+            Err("1 つ目のキャンプの殴り始め: 「x」は時刻として読めません（例: 1:42.3）".into())
+        );
     }
 
     #[test]

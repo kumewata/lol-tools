@@ -93,9 +93,9 @@
 table,
 .clock,
 .trend-chart,
-.trend-tile strong,
-.trend-tile-label,
-.trend-tile-sub,
+.tile strong,
+.tile-label,
+.tile-sub,
 button.link.ref-time,
 button.link.own-time,
 button.link.trial-no,
@@ -176,8 +176,10 @@ header label {
   font-size: var(--text-lg);
   line-height: 24px;
   font-weight: 600;
+  /* ゲーム待ち: the grey fill says nothing is live; the words stay in the
+     text colour so they read as well as the other states (Kiba, dark). */
   background: var(--surface-sunken);
-  color: var(--text-muted);
+  color: var(--text);
 }
 
 .status.connected {
@@ -348,8 +350,11 @@ main > section {
   scroll-margin-top: 106px;
 }
 
+/* いま is the top of the page: a margin larger than its offset scrolls to the
+   very top, so the links row shows whole instead of peeking out under the
+   header (Kiba's Windows check of e77f444). */
 #group-now {
-  scroll-margin-top: 106px;
+  scroll-margin-top: 400px;
 }
 
 .page-group-name {
@@ -678,6 +683,43 @@ section .error {
   margin: 8px 0 0;
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
+/* The page's error band: the message, then 閉じる at the right. */
+.error-band {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.error-band[hidden] {
+  display: none;
+}
+
+.error-band .error-text {
+  flex: 1 1 auto;
+}
+
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The fallback focus after an error band closes; the section is not a control. */
+#group-now:focus {
+  outline: none;
+}
+
 /* Inputs and buttons, DESIGN.md「部品」: inputs on the panel, buttons
    secondary by default; .primary for the one main action of a group,
    .danger for 消す (filled only on the confirm dialog's button). */
@@ -970,7 +1012,20 @@ button.link {
   color: var(--text);
 }
 
-/* Which trial the menu is for, since it opens in the middle of the window.
+/* Open right under its "…" (CSS anchor positioning; WebView2 is current
+   Chromium). Without it, the popover's default: the middle of the window.
+   Near the bottom of the window it flips above. */
+@supports (anchor-name: --a) {
+  .row-menu:popover-open {
+    inset: auto;
+    top: anchor(bottom);
+    right: anchor(right);
+    margin: 4px 0;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+/* Which trial the menu is for, in case it opens away from its row.
    In the line (above 800px) the summary already says it. */
 .row-menu-title {
   color: var(--text-muted);
@@ -991,11 +1046,6 @@ button.link {
   }
 
   .row-menu:not(:popover-open) {
-    display: none;
-  }
-
-  /* The badge in the sticky camp column reads 最大 (the title says the rest). */
-  .wide-only {
     display: none;
   }
 }
@@ -1056,11 +1106,30 @@ details.loss-check {
   padding: 0;
 }
 
-/* The stats section: the overall time, then the per-camp table. */
-.stats-total {
-  margin: 0 0 4px;
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
+/* The small folds (ほかの候補, the help folds): shown as a button-sized area,
+   so it is plain where to press (Kiba's Windows check of e5b44f5). */
+details.loss-check > summary,
+details.help > summary {
+  width: fit-content;
+  min-height: 24px;
+  margin: 2px 0;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  line-height: 22px;
+}
+
+details.loss-check > summary:hover,
+details.help > summary:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-sunken);
+}
+
+/* The stats section: the overall time as tiles, then the per-camp table. */
+.tiles-caption {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
 .stats .count {
@@ -1069,22 +1138,13 @@ details.loss-check {
 }
 
 /* The camp that varies the most: my own spread, not a delta against the
-   reference, so no red — a left bar and the words ばらつき最大. */
+   reference, so no red — a left bar, named in the line above the table. */
 .stats tr[data-most-variable] td.camp {
   box-shadow: inset 4px 0 0 var(--text), inset -1px 0 0 var(--border);
 }
 
 .stats td.worst {
   font-weight: 600;
-}
-
-.variable-badge {
-  margin-left: 8px;
-  padding: 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
 }
 
 /* A trial left out of the stats and the trend: still listed, greyed out. */
@@ -1151,15 +1211,15 @@ button.link.trial-no {
   text-decoration: line-through;
 }
 
-/* The trend section: the numbers, the chart, then the tables. */
-.trend-tiles {
+/* Number tiles, in the stats and the trend (DESIGN.md「数字のまとめ（タイル）」). */
+.tiles {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin: 8px 0;
 }
 
-.trend-tile {
+.tile {
   display: grid;
   align-content: start;
   gap: 2px;
@@ -1170,13 +1230,13 @@ button.link.trial-no {
   background: var(--surface-sunken);
 }
 
-.trend-tile strong {
+.tile strong {
   font-size: var(--text-xl);
   line-height: var(--leading-xl);
 }
 
-.trend-tile-label,
-.trend-tile-sub {
+.tile-label,
+.tile-sub {
   color: var(--text-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
@@ -1434,7 +1494,7 @@ dialog.trial-dialog label[hidden] {
   display: none;
 }
 
-/* "このルートの試行をすべて消してからルートを消す": it cannot be undone. */
+/* "このルートの試行 N 件もすべて消します": it cannot be undone. */
 dialog.trial-dialog label.danger {
   color: var(--delta-slower);
   font-weight: 600;
