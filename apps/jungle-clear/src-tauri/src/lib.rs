@@ -130,7 +130,10 @@ fn now_ms() -> u64 {
 impl App {
     /// `recordings`: where recordings go (`None` without a video folder).
     fn new(path: PathBuf, recordings: Option<PathBuf>) -> Self {
-        let store = Store::load(&path);
+        let mut store = Store::load(&path);
+        // The trend opens on what was played last, not where it was left.
+        let latest = trend::latest_trial(&store.trials).cloned();
+        store.settings.trend.open_at(latest.as_ref());
         let route = store.active_route();
         let tracker = Tracker::new(
             store.settings.detect,
@@ -1085,6 +1088,46 @@ mod tests {
         app.delete_route("mine", true).unwrap();
         assert!(app.snapshot().route_uses.is_empty());
         assert!(Store::load(&app.path).routes.is_empty());
+    }
+
+    #[test]
+    fn the_trend_opens_on_the_trial_played_last() {
+        let first = app("trend-open");
+        let mut store = first.store.clone();
+        let trial = |id: u64, route: &str, champion: &str, ms: u64| Trial {
+            id,
+            route_id: route.into(),
+            started_at: 0.0,
+            started_at_ms: Some(ms),
+            kills: vec![60.0],
+            hits: vec![None],
+            status: model::TrialStatus::Aborted,
+            marks: Vec::new(),
+            recording: None,
+            champion: Some(champion.into()),
+            excluded: false,
+        };
+        // The red one was played last, though saved first.
+        store.trials = vec![
+            trial(2, "red-6", "Talon", 2_000),
+            trial(1, "blue-6", "Kayn", 1_000),
+        ];
+        // Left on the blue route with Kayn and 5 trials last time.
+        store.settings.trend = TrendFilter {
+            route: Some("blue-6".into()),
+            champion: stats::ChampionFilter::Is("Kayn".into()),
+            n: 5,
+            reference: None,
+        };
+        store.save(&first.path).unwrap();
+        let app = App::new(first.path.clone(), None);
+        let snapshot = app.snapshot();
+        assert_eq!(snapshot.trend.route_id, "red-6");
+        assert_eq!(
+            snapshot.trend_filter.champion,
+            stats::ChampionFilter::Is("Talon".into())
+        );
+        assert_eq!(snapshot.trend_filter.n, 5);
     }
 
     #[test]

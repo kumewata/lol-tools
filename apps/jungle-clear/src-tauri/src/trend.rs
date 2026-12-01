@@ -34,6 +34,32 @@ impl Default for TrendFilter {
     }
 }
 
+/// The trial played last: the latest wall-clock start, or without any, the
+/// last saved. Trials saved before the start was kept are older than any
+/// that has one.
+pub fn latest_trial(trials: &[Trial]) -> Option<&Trial> {
+    trials
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, t)| (t.started_at_ms, *i))
+        .map(|(_, t)| t)
+}
+
+impl TrendFilter {
+    /// Where the trend opens when the app starts: the route and champion of
+    /// the trial played last, with the reference left to fall back on that
+    /// route. `n` stays as chosen. Without trials nothing changes.
+    pub fn open_at(&mut self, latest: Option<&Trial>) {
+        let Some(trial) = latest else { return };
+        self.route = Some(trial.route_id.clone());
+        self.champion = trial
+            .champion
+            .clone()
+            .map_or(ChampionFilter::All, ChampionFilter::Is);
+        self.reference = None;
+    }
+}
+
 /// One completed trial on the trend.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TrendTrial {
@@ -470,6 +496,56 @@ mod tests {
         let gromp = &t.segments[1];
         assert!(close(gromp.reference, 23.0));
         assert!(close(gromp.recent_vs_reference, 2.0));
+    }
+
+    #[test]
+    fn latest_trial_is_by_date_then_by_the_order_saved() {
+        let mut trials = steady(1..=3);
+        assert_eq!(latest_trial(&[]).map(|t| t.id), None);
+        // Dated 1000, 2000, 3000.
+        assert_eq!(latest_trial(&trials).map(|t| t.id), Some(3));
+        // A trial moved up in the file still loses to a later date.
+        trials.swap(0, 2);
+        assert_eq!(latest_trial(&trials).map(|t| t.id), Some(3));
+        // Undated trials are older than any dated one.
+        trials.push(Trial {
+            started_at_ms: None,
+            ..trial(4, &[60.0, 85.0, 105.0])
+        });
+        assert_eq!(latest_trial(&trials).map(|t| t.id), Some(3));
+        // Without any date, the last saved.
+        for t in &mut trials {
+            t.started_at_ms = None;
+        }
+        assert_eq!(latest_trial(&trials).map(|t| t.id), Some(4));
+    }
+
+    #[test]
+    fn opens_at_the_latest_trials_route_and_champion() {
+        let mut filter = TrendFilter {
+            route: Some("blue-6".into()),
+            champion: ChampionFilter::Unknown,
+            n: 5,
+            reference: Some("ref-blue".into()),
+        };
+        filter.open_at(None);
+        assert_eq!(filter.route.as_deref(), Some("blue-6"));
+        let mut last = trial(1, &[60.0]);
+        last.route_id = "red-6".into();
+        filter.open_at(Some(&last));
+        assert_eq!(
+            filter,
+            TrendFilter {
+                route: Some("red-6".into()),
+                champion: ChampionFilter::Is("Talon".into()),
+                n: 5,
+                reference: None,
+            }
+        );
+        // A trial without a champion shows every champion.
+        last.champion = None;
+        filter.open_at(Some(&last));
+        assert_eq!(filter.champion, ChampionFilter::All);
     }
 
     #[test]
