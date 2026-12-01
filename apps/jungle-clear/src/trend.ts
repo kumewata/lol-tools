@@ -99,7 +99,11 @@ export function trendChart(trend: Trend, width: number): string {
   const points = trend.trials.filter((t) => !t.excluded);
   if (points.length === 0) return "";
   const height = 230;
-  const pad = { left: 52, right: 16, top: 24, bottom: 32 };
+  // The right pad holds the reference's name, outside the plot, so it never
+  // sits on the points or the y ticks.
+  const pad = { left: 52, right: trend.reference === null ? 16 : 64, top: 24, bottom: 32 };
+  // Points keep this far from the plot's sides, clear of the tick numbers.
+  const inset = 14;
   const plotW = Math.max(width - pad.left - pad.right, 40);
   const plotH = height - pad.top - pad.bottom;
   const values = points.map((p) => p.clear);
@@ -114,7 +118,8 @@ export function trendChart(trend: Trend, width: number): string {
   hi = Math.ceil(hi / yStep) * yStep;
   const first = trend.trials[0].number;
   const last = trend.trials[trend.trials.length - 1].number;
-  const x = (n: number) => pad.left + (last === first ? plotW / 2 : ((n - first) / (last - first)) * plotW);
+  const spanW = Math.max(plotW - 2 * inset, 0);
+  const x = (n: number) => pad.left + inset + (last === first ? spanW / 2 : ((n - first) / (last - first)) * spanW);
   const y = (v: number) => pad.top + ((hi - v) / (hi - lo)) * plotH;
   const f = (v: number) => v.toFixed(1);
   const bottom = pad.top + plotH;
@@ -135,7 +140,7 @@ export function trendChart(trend: Trend, width: number): string {
     trend.reference === null
       ? ""
       : `<line class="reference" x1="${pad.left}" x2="${pad.left + plotW}" y1="${f(y(trend.reference))}" y2="${f(y(trend.reference))}"/>` +
-        `<text class="reference-label" x="${pad.left + 4}" y="${f(y(trend.reference) - 5)}" text-anchor="start">お手本 ${clock(trend.reference)}</text>`;
+        `<text class="reference-label" x="${pad.left + plotW + 6}" y="${f(y(trend.reference) - 3)}" text-anchor="start"><tspan>お手本</tspan><tspan x="${pad.left + plotW + 6}" dy="1.2em">${clock(trend.reference)}</tspan></text>`;
   const line =
     points.length > 1
       ? `<polyline class="line" points="${points.map((p) => `${f(x(p.number))},${f(y(p.clear))}`).join(" ")}"/>`
@@ -163,23 +168,34 @@ export function trendChart(trend: Trend, width: number): string {
       return `<g class="point" data-trial="${p.id}" tabindex="0" role="button" aria-label="${escape(label)}"><title>${escape(label)}。押すとこの試行を開く</title><circle class="hit" cx="${cx}" cy="${cy}" r="12"/><circle class="focus-ring" cx="${cx}" cy="${cy}" r="${best ? 12 : 10}"/>${shape}</g>`;
     })
     .join("");
-  // Names of the special points, above them (below when they would collide).
+  // Names of the special points. The best is the lowest point, so the line
+  // only rises from it: its name goes below (right of it when that would
+  // reach the x axis). The latest's name goes above unless that leaves the plot.
   const names: string[] = [];
   const bestP = points.find((p) => p.id === trend.best_id);
   const latestP = points.find((p) => p.id === trend.latest_id);
-  const name = (p: TrendTrial, text: string, below: boolean) => {
+  const name = (p: TrendTrial, text: string, place: "above" | "below") => {
     const px = x(p.number);
-    const anchor = px > pad.left + plotW - 30 ? "end" : px < pad.left + 30 ? "start" : "middle";
-    const py = below ? y(p.clear) + 24 : y(p.clear) - 13;
-    names.push(`<text class="point-name" x="${f(px)}" y="${f(py)}" text-anchor="${anchor}">${text}</text>`);
-  };
-  if (bestP && latestP && bestP === latestP) name(bestP, "ベスト、最新", false);
-  else {
-    if (bestP) name(bestP, "ベスト", false);
-    if (latestP) {
-      const near = bestP && Math.abs(x(bestP.number) - x(latestP.number)) < 56 && Math.abs(y(bestP.clear) - y(latestP.clear)) < 24;
-      name(latestP, "最新", Boolean(near) || y(latestP.clear) - 13 < pad.top - 8);
+    const py = y(p.clear);
+    if (place === "below" && py + 24 > bottom - 4) {
+      // Beside the point instead; left of it near the right edge, where the reference's name is.
+      const left = px > pad.left + plotW - 60;
+      names.push(
+        `<text class="point-name" x="${f(left ? px - 12 : px + 12)}" y="${f(py + 4)}" text-anchor="${left ? "end" : "start"}">${text}</text>`,
+      );
+      return;
     }
+    const anchor = px > pad.left + plotW - 30 ? "end" : px < pad.left + 30 ? "start" : "middle";
+    // A name at the left edge starts at the point's left side, not its centre.
+    const nx = anchor === "start" ? px - 8 : anchor === "end" ? px + 8 : px;
+    names.push(
+      `<text class="point-name" x="${f(nx)}" y="${f(place === "below" ? py + 24 : py - 13)}" text-anchor="${anchor}">${text}</text>`,
+    );
+  };
+  if (bestP && latestP && bestP === latestP) name(bestP, "ベスト、最新", "below");
+  else {
+    if (bestP) name(bestP, "ベスト", "below");
+    if (latestP) name(latestP, "最新", y(latestP.clear) - 13 < pad.top - 8 ? "below" : "above");
   }
   return `<svg class="trend-chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="クリアタイムの推移">
     ${yTicks.join("")}${xTicks.join("")}
@@ -275,8 +291,16 @@ export function segmentTable(trend: Trend, routeCamps: Camp[]): string {
     n > 0 && hasRef ? `<th class="group-start primary" title="直近の平均 − お手本（＋がまだ遅い）">直近−お手本</th>` : "",
     n > 0 ? `<th${hasRef ? "" : ` class="group-start"`} title="直近の平均 − 最初の平均（−が速くなった）">最初から</th>` : "",
   ].join("");
+  // Both deltas grey out by the same rule; only the one against the reference
+  // is coloured (DESIGN.md「色」), so the legend says why 最初から is black.
+  const legend =
+    n === 0
+      ? ""
+      : hasRef
+        ? `<p class="legend">どの差も 0.5 秒以下は誤差として灰色。赤と緑は「直近−お手本」だけで、「最初から」は自分どうしの差なので色を付けない。</p>`
+        : `<p class="legend">0.5 秒以下は誤差として灰色。</p>`;
   return `<h3>区間ごとの変化</h3>${nextSegment(trend, routeCamps)}<div class="table-scroll"><table class="trend-segments">
-    <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${legend}`;
 }
 
 /** The "集計に入れる" switch of a finished trial; unchecked leaves it out of the stats and the trend. */

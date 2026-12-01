@@ -74,7 +74,7 @@ export function routeListHtml(routes: Route[], uses: RouteUse[], state: { select
         ? ""
         : ` <button type="button" class="link" data-route-edit="rename" data-route="${escapeHtml(r.id)}" title="名前はいつでも変えられる">名前を変える</button>` +
           ` <button type="button" class="link" data-route-edit="reorder" data-route="${escapeHtml(r.id)}"${locks.reorder ? ` disabled title="${escapeHtml(locks.reorder)}"` : ` title="キャンプの順番を作り直す"`}>順番を直す</button>` +
-          ` <button type="button" class="link" data-route-edit="delete" data-route="${escapeHtml(r.id)}"${locks.delete ? ` disabled title="${escapeHtml(locks.delete)}"` : ` title="このルートを消す"`}>消す</button>`;
+          ` <button type="button" class="link danger" data-route-edit="delete" data-route="${escapeHtml(r.id)}"${locks.delete ? ` disabled title="${escapeHtml(locks.delete)}"` : ` title="このルートを消す"`}>消す</button>`;
       return `<li${r.id === state.selected ? ` class="selected"` : ""}><strong>${escapeHtml(r.name)}</strong> <span class="hint">${campLine(r.camps)} ・ ${escapeHtml(info)}</span>${buttons}</li>`;
     })
     .join("");
@@ -96,6 +96,7 @@ function open(opts: Options, action: "rename" | "delete", id: string) {
   $("route-dialog-trials-field").hidden = action !== "delete" || locks.deleteTrials === 0 || locks.delete !== null;
   $("route-dialog-trials-text").textContent = `このルートの試行 ${locks.deleteTrials} 件をすべて消してからルートを消す`;
   const ok = $<HTMLButtonElement>("route-dialog-ok");
+  ok.className = action === "delete" ? "danger" : "primary";
   if (action === "rename") {
     $("route-dialog-note").textContent = "試行とお手本はそのまま、このルートの名前だけが変わる。";
     ok.textContent = "変える";
@@ -110,7 +111,9 @@ function open(opts: Options, action: "rename" | "delete", id: string) {
     ok.disabled = locks.delete !== null || locks.deleteTrials > 0;
   }
   $<HTMLDialogElement>("route-dialog").showModal();
+  // Renaming starts in the name field; deleting starts on キャンセル (DESIGN.md「ダイアログ」).
   if (action === "rename") $<HTMLInputElement>("route-dialog-name").select();
+  else $<HTMLButtonElement>("route-dialog-cancel").focus();
 }
 
 async function confirm(opts: Options) {

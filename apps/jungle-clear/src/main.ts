@@ -303,7 +303,7 @@ function render(s: Snapshot) {
                 : lacksRecording(t.id)
                   ? ` <span class="no-recording" title="この試行に結び付いた録画が、録画のフォルダに見つからない">録画なし</span>`
                   : ` <button type="button" class="link" data-review="${t.id}" title="この試行を「録画で見直す」で開く">録画で見る</button>`
-            }${excludedBadge(t)} <button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button> <button type="button" class="link" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></summary>
+            }${excludedBadge(t)} <button type="button" class="link" data-edit-trial="reroute" data-trial="${t.id}" title="別のルートで走った試行を、そのルートの試行にする">ルートを変える</button> <button type="button" class="link danger" data-edit-trial="delete" data-trial="${t.id}" title="この試行を表と集計から消す">消す</button></summary>
             ${includeRow(t)}${splitTable(t.rows, { loss: t.loss, breakdown: t.breakdown, refVideo, ownVideo: ownVideo(t) })}
           </details>`,
         )

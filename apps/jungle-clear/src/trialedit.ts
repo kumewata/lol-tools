@@ -64,6 +64,7 @@ function open(opts: Options, action: "delete" | "reroute", id: number) {
   $("trial-dialog-preview").innerHTML = "";
   const ok = $<HTMLButtonElement>("trial-dialog-ok");
   ok.disabled = false;
+  ok.className = action === "delete" ? "danger" : "primary";
   if (action === "delete") {
     $("trial-dialog-note").textContent =
       "消すと「これまでの試行」と集計から外れ、元に戻せない。録画ファイルは消さない。この試行から作ったお手本は残る。";
