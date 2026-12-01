@@ -1,31 +1,114 @@
+/* Role tokens, named as in DESIGN.md「色」. Use only these for colour.
+   `-text` is the text colour on that fill. */
 :root {
-  --bg: #f6f6f4;
-  --fg: #1d1d1b;
-  --muted: #6b6b66;
-  --line: #d8d8d2;
-  --panel: #ffffff;
-  --faster: #1f7a3a;
-  --slower: #b3261e;
-  --accent: #2f5fb3;
+  --surface-page: #f4f6f3;
+  --surface-panel: #ffffff;
+  --surface-sunken: #eef1ed;
+  --text: #1b1f1c;
+  --text-muted: #5f6661;
+  --border: #d5dad5;
+  --border-strong: #8a948c;
+  --delta-faster: #1a7f3c;
+  --delta-slower: #c0262d;
+  --source-own: #2f5fb3;
+  --source-ref: #7a4fc4;
+  --action-primary: #1d4a34;
+  --action-primary-text: #ffffff;
+  --action-danger: #b3261e;
+  --action-danger-text: #ffffff;
+  --status-live: #1d4a34;
+  --status-live-text: #e9f7d4;
+  --status-warn: #a85400;
+  --status-warn-text: #ffffff;
+  --status-rec: #d92d20;
+  --status-error: var(--action-danger);
+  --focus: #2f5fb3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-page: #121614;
+    --surface-panel: #1c211e;
+    --surface-sunken: #232a26;
+    --text: #e9ece9;
+    --text-muted: #a3aba5;
+    --border: #343c37;
+    --border-strong: #66726a;
+    --delta-faster: #6fd08b;
+    --delta-slower: #ff8a80;
+    --source-own: #8fb3ff;
+    --source-ref: #c3a8ff;
+    --action-primary: #b8f35a;
+    --action-primary-text: #0f2f26;
+    --action-danger: #ff8a80;
+    --action-danger-text: #1c211e;
+    --status-live: #b8f35a;
+    --status-live-text: #0f2f26;
+    --status-warn: #ffb547;
+    --status-warn-text: #1b1f1c;
+    --status-rec: #ff5a4f;
+    --focus: #8fb3ff;
+  }
+}
+
+/* Type scale, DESIGN.md「文字」: six steps only, in whole px. */
+:root {
+  --text-xs: 12px;
+  --leading-xs: 1.4;
+  --text-sm: 13px;
+  --leading-sm: 1.5;
+  --text-md: 15px;
+  --leading-md: 1.6;
+  --text-lg: 17px;
+  --leading-lg: 1.4;
+  --text-xl: 20px;
+  --leading-xl: 1.3;
+  --text-2xl: 28px;
+  --leading-2xl: 1.2;
+  --font-ui: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  /* Digits from Segoe UI first: on Windows system-ui is Yu Gothic UI, whose
+     digits stay proportional under tabular-nums. Japanese falls back to it. */
+  --font-numeric: "Segoe UI", var(--font-ui);
+}
+
+/* Old names, kept as aliases until the colour-role change moves each use to
+   its role token. --ref stays amber until then (it becomes --source-ref). */
+:root {
+  --bg: var(--surface-page);
+  --fg: var(--text);
+  --muted: var(--text-muted);
+  --line: var(--border);
+  --panel: var(--surface-panel);
+  --faster: var(--delta-faster);
+  --slower: var(--delta-slower);
+  --accent: var(--source-own);
   --ref: #9a5a00;
-  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
-  font-size: 15px;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
   color: var(--fg);
   background: var(--bg);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1b1b1a;
-    --fg: #ececea;
-    --muted: #a0a09a;
-    --line: #3a3a37;
-    --panel: #242423;
-    --faster: #6fd08b;
-    --slower: #ff8a80;
-    --accent: #8fb3ff;
     --ref: #f0b45c;
   }
+}
+
+/* Everything that shows numbers uses tabular digits from --font-numeric. */
+table,
+.clock,
+.trend-chart,
+.trend-tile strong,
+.trend-tile-label,
+.trend-tile-sub,
+button.link.ref-time,
+button.link.own-time,
+button.link.trial-no,
+.capture .ref-video-head .hint {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
 }
 
 body {
@@ -122,12 +205,11 @@ label.disabled {
 footer.legal {
   padding: 12px 16px 16px;
   color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.5;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
 }
 
 .clock {
-  font-variant-numeric: tabular-nums;
   font-weight: 600;
   min-width: 5em;
 }
@@ -165,7 +247,9 @@ section {
 }
 
 h2 {
-  font-size: 1rem;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
   margin: 0 0 8px;
 }
 
@@ -226,7 +310,6 @@ body.show-detail .when-folded {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
 }
 
 th,
@@ -243,7 +326,9 @@ td:first-child {
 
 th {
   color: var(--muted);
-  font-weight: 500;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: 400;
 }
 
 .faster {
@@ -261,7 +346,8 @@ th {
 
 /* The cumulative delta is the main number; the per-segment columns support it. */
 td.primary {
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
 }
 
 th.primary {
@@ -273,6 +359,7 @@ th.primary {
 th.group {
   text-align: center;
   color: var(--fg);
+  font-weight: 600;
 }
 
 .group-start {
@@ -282,12 +369,13 @@ th.group {
 /* Where the own fight start came from (印 / 被弾). */
 .source {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
 }
 
 td.sub {
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 /* A value that could be there but is not; the title says why. */
@@ -304,7 +392,8 @@ td.sub {
 .legend {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
 }
 
 .actions,
@@ -330,7 +419,8 @@ td.sub {
 }
 
 h3 {
-  font-size: 0.95rem;
+  font-size: var(--text-md);
+  font-weight: 600;
   margin: 16px 0 4px;
 }
 
@@ -376,23 +466,64 @@ summary {
   color: var(--slower);
 }
 
+/* Inputs and buttons, DESIGN.md「部品」: inputs on the panel, buttons
+   secondary by default; .primary for the one main action of a group,
+   .danger for 消す (filled only on the confirm dialog's button). */
 button,
 select,
 input {
   font: inherit;
+  line-height: var(--leading-xs);
   color: inherit;
-  background: var(--bg);
-  border: 1px solid var(--line);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  padding: 4px 10px;
+  padding: 4px 12px;
+}
+
+button {
+  min-height: 24px;
+  min-width: 24px;
+  background: var(--surface-sunken);
+  cursor: pointer;
 }
 
 button:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--text);
+}
+
+button.primary {
+  background: var(--action-primary);
+  border-color: var(--action-primary);
+  color: var(--action-primary-text);
+  font-weight: 600;
+}
+
+button.danger {
+  color: var(--delta-slower);
+}
+
+dialog button.danger {
+  background: var(--action-danger);
+  border-color: var(--action-danger);
+  color: var(--action-danger-text);
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled),
+dialog button.danger:hover:not(:disabled) {
+  border-color: var(--text);
 }
 
 button:disabled {
+  cursor: default;
   opacity: 0.5;
+}
+
+/* The keyboard focus: a 2px ring that is never removed without a replacement. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* Capped so the key line and the table stay in view under the video. */
@@ -456,7 +587,6 @@ button.link.own-time {
   margin-left: 0;
   padding: 0 4px;
   font-size: inherit;
-  font-variant-numeric: tabular-nums;
 }
 
 button.link.own-time {
@@ -471,7 +601,7 @@ button.link.ref-time {
 
 button.link.ref-time::before {
   content: "▶";
-  font-size: 0.7em;
+  font-size: var(--text-xs);
   margin-right: 3px;
   vertical-align: 1px;
 }
@@ -559,23 +689,24 @@ details.help {
 
 kbd {
   font: inherit;
-  font-size: 0.85em;
+  font-size: var(--text-sm);
   padding: 0 4px;
   border: 1px solid var(--line);
   border-radius: 4px;
 }
 
-/* "録画で見る" inside a history entry's summary. */
+/* The small (inline) button: "録画で見る" inside a history entry's summary,
+   the actions of a route, the times in the split table. */
 button.link {
   margin-left: 8px;
-  padding: 0 6px;
-  font-size: 0.85rem;
+  padding: 0 8px;
+  font-size: var(--text-sm);
 }
 
 /* "録画なし" in place of "録画で見る" when the trial's recording is not found. */
 .no-recording {
   margin-left: 8px;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -603,7 +734,7 @@ button.link {
 .loss-check {
   margin: 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 
 details.loss-check {
@@ -614,12 +745,13 @@ details.loss-check {
 /* The stats section: the overall time, then the per-camp table. */
 .stats-total {
   margin: 0 0 4px;
-  font-size: 1.1rem;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
 }
 
 .stats .count {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
 }
 
 /* The spread of the camp that varies the most. */
@@ -634,8 +766,8 @@ details.loss-check {
   margin-left: 8px;
   padding: 0 6px;
   border-radius: 4px;
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
   font-weight: 400;
 }
 
@@ -680,8 +812,7 @@ label.include input {
 button.link.trial-no {
   margin-left: 0;
   min-height: 24px;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-md);
 }
 
 #history details.excluded > summary,
@@ -713,17 +844,15 @@ button.link.trial-no {
 }
 
 .trend-tile strong {
-  font-size: 20px;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
 }
 
 .trend-tile-label,
 .trend-tile-sub {
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 
 .trend-chart-box {
@@ -733,8 +862,7 @@ button.link.trial-no {
 .trend-chart {
   display: block;
   max-width: 100%;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
 }
 
 .trend-chart .grid {
@@ -804,28 +932,33 @@ button.link.trial-no {
 }
 
 .trend-chart .point:focus-visible .focus-ring {
-  stroke: var(--accent);
+  stroke: var(--focus);
+}
+
+/* The names on the chart get a halo of the panel colour, so they stay
+   readable where they cross the line, the grid or the reference line. */
+.trend-chart .point-name,
+.trend-chart .reference-label {
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 4px;
+  stroke-linejoin: round;
 }
 
 .trend-chart .point-name {
   fill: var(--fg);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Where an excluded trial would be: the grey of 集計外. */
 .trend-chart .excluded-mark {
   fill: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .trend-segments .count {
   color: var(--muted);
-  font-size: 13px;
-}
-
-/* 直近−お手本 is the main column (the delta against the reference). */
-.trend-segments td.primary {
-  font-size: 20px;
+  font-size: var(--text-sm);
 }
 
 .trend-table td.text,
@@ -904,7 +1037,8 @@ dialog.guide h3 {
 }
 
 dialog.guide h4 {
-  font-size: 0.9rem;
+  font-size: var(--text-md);
+  font-weight: 600;
   margin: 12px 0 2px;
 }
 
@@ -957,6 +1091,11 @@ dialog.trial-dialog h2 {
   margin: 0 0 8px;
 }
 
+/* キャンセル, then the action, at the bottom right. */
+dialog.trial-dialog .actions {
+  justify-content: flex-end;
+}
+
 dialog.trial-dialog .renames {
   margin: 8px 0;
   padding-left: 1.4em;
@@ -997,10 +1136,6 @@ dialog.trial-dialog label.danger {
 
 .capture:focus {
   outline: none;
-}
-
-.capture .ref-video-head .hint {
-  font-variant-numeric: tabular-nums;
 }
 
 #capture-note:empty {

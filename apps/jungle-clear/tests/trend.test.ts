@@ -141,9 +141,27 @@ test("the chart marks the best and the latest by shape and name, and excluded tr
   assert.match(svg, /class="point-name"[^>]*>最新</);
   assert.equal(svg.match(/class="focus-ring"/g)?.length, 3);
   assert.match(svg, /class="reference"/);
-  assert.match(svg, /お手本 1:57\.0/);
+  assert.match(svg, />お手本<\/tspan><tspan[^>]*>1:57\.0</);
   assert.match(svg, /width="600"/);
   assert.equal(trendChart(trend({ trials: [trial(1, 130, { excluded: true })], counted: 0 }), 600), "");
+});
+
+test("the reference's name is right of the plot and points keep off the y axis", () => {
+  // The best is the first trial, just above the reference (Kiba's case): its
+  // name, the reference's and the y ticks used to overlap at the bottom left.
+  const t = trend({ trials: [trial(1, 117.5), trial(2, 130), trial(3, 128)], best_id: 1, latest_id: 3, reference: 117 });
+  const svg = trendChart(t, 600);
+  const num = (re: RegExp) => Number(svg.match(re)?.[1]);
+  const labelX = num(/class="reference-label" x="([\d.]+)"/);
+  const lineEnd = num(/class="reference" x1="[\d.]+" x2="([\d.]+)"/);
+  const lastX = num(/data-trial="3"[^]*?class="hit" cx="([\d.]+)"/);
+  const firstX = num(/data-trial="1"[^]*?class="hit" cx="([\d.]+)"/);
+  const tickX = num(/class="tick" x="([\d.]+)"[^>]*text-anchor="end"/);
+  assert.ok(labelX > lineEnd && labelX > lastX + 12, `label at ${labelX}, line ends at ${lineEnd}`);
+  assert.match(svg, /class="reference-label"[^>]*><tspan[^>]*>お手本<\/tspan><tspan[^>]*>1:57\.0<\/tspan>/);
+  // The best's double circle (r 8) stays clear of the tick numbers.
+  assert.ok(firstX - 8 > tickX + 4, `first point at ${firstX}, ticks end at ${tickX}`);
+  assert.ok(labelX < 600);
 });
 
 test("champion names are escaped in the chart", () => {
@@ -166,6 +184,17 @@ test("segments put own values, the reference, then the deltas, with the referenc
   assert.match(html, /<td>-4\.0<\/td>/);
   assert.doesNotMatch(html, /秒<\/td>/);
   assert.doesNotMatch(segmentTable(trend(), [...camps]), /直近−お手本/);
+});
+
+test("the segment legend says both deltas grey out at 0.5 s and only the reference delta is coloured", () => {
+  assert.match(
+    segmentTable(withRef(), [...camps]),
+    /<p class="legend">どの差も 0\.5 秒以下は誤差として灰色。赤と緑は直近−お手本だけで、最初からは自分どうしの差なので色を付けない。<\/p>/,
+  );
+  // Without a reference there is no coloured column to tell apart.
+  assert.match(segmentTable(trend(), [...camps]), /<p class="legend">0\.5 秒以下は誤差として灰色。<\/p>/);
+  const one = trend({ trials: [trial(1, 125)], counted: 1, n: 0, first: null, recent: null, change: null });
+  assert.doesNotMatch(segmentTable(one, [...camps]), /class="legend"/);
 });
 
 test("the next line names the segment furthest behind the reference", () => {
