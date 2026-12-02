@@ -12,7 +12,9 @@ League of Legends の試合データ分析と動画分析を、1つの CLI か�
   - 自分のプレイ動画やリプレイ録画を振り返る
   - 他人のリプレイ動画も分析できるが、これは実験的な扱い
 - 試合データを動画分析に追加して、文脈つきで振り返る
-- ジャングルのフルクリアをキャンプごとに計測する（Jungle Lap、開発中。[`apps/jungle-clear/`](apps/jungle-clear/README.md)）
+
+ジャングルのフルクリアをキャンプごとに計測する Windows アプリ Jungle Lap は、2026-12-02 に [kumewata/jungle-lap](https://github.com/kumewata/jungle-lap) へ履歴ごと移した。
+入れ方・issue・Release はそちらにある。
 
 ## 機能の整理
 

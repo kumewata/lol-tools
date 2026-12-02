@@ -16,7 +16,3 @@ packages/lol_practice/plans/*.md
 .specstory/
 .env.*
 !.env.example
-
-# jungle-clear probe logs
-probe-run*.jsonl
-live_client_probe.jsonl
