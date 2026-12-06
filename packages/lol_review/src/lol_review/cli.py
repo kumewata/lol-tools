@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 from lol_review.analyzer import analyze_matches
 from lol_review.report import generate_report
-from lol_review.riot_client import RiotClient
+from lol_review.riot_client import RiotClient, is_bot_match, resolve_participant_ids
 
 # packages/lol_review/src/lol_review/cli.py -> packages/lol_review/
 _PACKAGE_ROOT = Path(__file__).parent.parent.parent
@@ -102,10 +102,18 @@ async def _generate_report(
 
         matches = []
         player_stats = []
+        bot_match_count = 0
         for i, match_id in enumerate(match_ids, start=1):
             click.echo(f"[{i}/{len(match_ids)}] {match_id} を解析中...")
 
             detail = await client.get_match_detail(match_id)
+
+            # Skip games against AI: not comparable with games against players
+            if is_bot_match(detail):
+                click.echo(" → AI 戦のためスキップ")
+                bot_match_count += 1
+                continue
+
             summary = client.parse_match_summary(detail, puuid)
 
             # Skip remakes (< 5 minutes)
@@ -116,28 +124,16 @@ async def _generate_report(
             matches.append(summary)
 
             timeline = await client.get_match_timeline(match_id)
-            participants = detail["metadata"]["participants"]
-            participant_id = participants.index(puuid) + 1
-
-            # Find opponent participant IDs for level-up tracking
-            my_role = summary.role
-            my_team_id = detail["info"]["participants"][participant_id - 1]["teamId"]
-            bot_lane_roles = {"BOTTOM", "UTILITY"}
-            is_bot_lane = my_role in bot_lane_roles
-            opponent_ids = []
-            for p in detail["info"]["participants"]:
-                if p["teamId"] != my_team_id:
-                    p_role = p.get("teamPosition", "")
-                    if is_bot_lane and p_role in bot_lane_roles:
-                        opponent_ids.append(participants.index(p["puuid"]) + 1)
-                    elif p_role == my_role:
-                        opponent_ids.append(participants.index(p["puuid"]) + 1)
+            participant_id, opponent_ids = resolve_participant_ids(detail, puuid)
 
             stats = client.parse_timeline(
                 timeline, match_id, puuid, participant_id,
                 item_data=item_data, opponent_ids=opponent_ids,
             )
             player_stats.append(stats)
+
+        if bot_match_count:
+            click.echo(f"AI 戦 {bot_match_count} 件を集計から外しました。")
 
         click.echo("分析中...")
         result = analyze_matches(game_name, tag_line, matches, player_stats)

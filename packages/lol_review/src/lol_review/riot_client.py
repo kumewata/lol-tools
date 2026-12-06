@@ -34,6 +34,37 @@ def _classify_item(info: dict, item_id: int = 0) -> str:
     return "component"
 
 
+BOT_PUUID = "BOT"  # AI participants in Co-op vs AI; absent from metadata.participants
+BOT_LANE_ROLES = {"BOTTOM", "UTILITY"}  # bot lane is 2v2
+
+
+def is_bot_match(match_data: dict) -> bool:
+    """Whether any participant is an AI (Co-op vs AI and similar)."""
+    return any(p.get("puuid") == BOT_PUUID for p in match_data["info"]["participants"])
+
+
+def resolve_participant_ids(match_data: dict, puuid: str) -> tuple[int, list[int]]:
+    """Return (my participant ID, lane opponent participant IDs) for timeline lookups.
+
+    IDs come from info.participants rather than metadata.participants, which
+    omits AI participants.
+    """
+    participants = match_data["info"]["participants"]
+    ids = [p.get("participantId", i + 1) for i, p in enumerate(participants)]
+    me_index = next(i for i, p in enumerate(participants) if p["puuid"] == puuid)
+    me = participants[me_index]
+    my_role = me.get("teamPosition", "")
+    is_bot_lane = my_role in BOT_LANE_ROLES
+    opponent_ids = []
+    for pid, p in zip(ids, participants):
+        if p["teamId"] == me["teamId"]:
+            continue
+        p_role = p.get("teamPosition", "")
+        if (is_bot_lane and p_role in BOT_LANE_ROLES) or p_role == my_role:
+            opponent_ids.append(pid)
+    return ids[me_index], opponent_ids
+
+
 ACCOUNT_BASE = "https://asia.api.riotgames.com"
 MATCH_BASE = "https://asia.api.riotgames.com"
 
