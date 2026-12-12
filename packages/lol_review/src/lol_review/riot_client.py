@@ -65,6 +65,50 @@ def resolve_participant_ids(match_data: dict, puuid: str) -> tuple[int, list[int
     return ids[me_index], opponent_ids
 
 
+def resolve_team_id(match_data: dict, puuid: str) -> int:
+    """Return my teamId (100 or 200)."""
+    return next(p["teamId"] for p in match_data["info"]["participants"] if p["puuid"] == puuid)
+
+
+def resolve_tracked_opponents(match_data: dict, puuid: str) -> list[dict]:
+    """Return the enemy jungler and lane opponents whose per-minute frames are kept.
+
+    Each entry is {"participant_id", "champion", "role"}. For a jungler the lane
+    opponent is the enemy jungler, so the list has one entry.
+    """
+    participants = match_data["info"]["participants"]
+    _, lane_opponent_ids = resolve_participant_ids(match_data, puuid)
+    my_team = resolve_team_id(match_data, puuid)
+    tracked = []
+    for i, p in enumerate(participants):
+        pid = p.get("participantId", i + 1)
+        if p["teamId"] == my_team:
+            continue
+        if pid in lane_opponent_ids or p.get("teamPosition") == "JUNGLE":
+            tracked.append({
+                "participant_id": pid,
+                "champion": p.get("championName", ""),
+                "role": p.get("teamPosition", ""),
+            })
+    return tracked
+
+
+def _xy(position: object) -> tuple[int | None, int | None]:
+    if isinstance(position, dict):
+        x, y = position.get("x"), position.get("y")
+        if isinstance(x, int) and isinstance(y, int):
+            return x, y
+    return None, None
+
+
+def _total_cs(participant_frame: dict) -> int | None:
+    minions = participant_frame.get("minionsKilled")
+    jungle = participant_frame.get("jungleMinionsKilled")
+    if isinstance(minions, int) and isinstance(jungle, int):
+        return minions + jungle
+    return None
+
+
 ACCOUNT_BASE = "https://asia.api.riotgames.com"
 MATCH_BASE = "https://asia.api.riotgames.com"
 
@@ -257,9 +301,25 @@ class RiotClient:
         participant_id: int,
         item_data: dict[int, dict[str, str]] | None = None,
         opponent_ids: list[int] | None = None,
+        tracked_opponents: list[dict] | None = None,
+        team_id: int | None = None,
     ) -> PlayerStats:
-        """Extract PlayerStats from match timeline JSON."""
+        """Extract PlayerStats from match timeline JSON.
+
+        tracked_opponents: entries from resolve_tracked_opponents whose
+            per-minute position and CS are kept in opponent_timelines.
+        team_id: my teamId; derived from participant_id (1-5 → 100) when omitted.
+        """
         frames = timeline_data["info"]["frames"]
+        if team_id is None:
+            team_id = 100 if participant_id <= 5 else 200
+
+        cs_timeline: list[dict] = []
+        champion_kill_events: list[dict] = []
+        elite_monster_kills: list[dict] = []
+        opponent_timelines: list[dict] = [
+            {**o, "frames": []} for o in (tracked_opponents or [])
+        ]
 
         gold_timeline: list[int] = []
         position_timeline: list[dict] = []
@@ -303,6 +363,27 @@ class RiotClient:
                         "jungle_cs": jungle_cs,
                     })
 
+                total_cs = _total_cs(participant_frame)
+                if total_cs is not None:
+                    cs_timeline.append({
+                        "timestamp": frame_ts_seconds,
+                        "cs": total_cs,
+                    })
+
+            for opponent in opponent_timelines:
+                opp_frame = participant_frames.get(str(opponent["participant_id"]))
+                if not isinstance(opp_frame, dict):
+                    continue
+                ox, oy = _xy(opp_frame.get("position"))
+                opp_jungle = opp_frame.get("jungleMinionsKilled")
+                opponent["frames"].append({
+                    "timestamp": frame.get("timestamp", 0) // 1000,
+                    "x": ox,
+                    "y": oy,
+                    "cs": _total_cs(opp_frame),
+                    "jungle_cs": opp_jungle if isinstance(opp_jungle, int) else None,
+                })
+
             # Events
             for event in frame.get("events", []):
                 event_type = event.get("type")
@@ -311,7 +392,7 @@ class RiotClient:
                 if event_type == "CHAMPION_KILL":
                     killer_id = event.get("killerId")
                     victim_id = event.get("victimId")
-                    assisting = event.get("assistingParticipantIds", [])
+                    assisting = event.get("assistingParticipantIds") or []
 
                     if killer_id == participant_id:
                         kill_timestamps.append(ts_seconds)
@@ -320,12 +401,51 @@ class RiotClient:
                     if participant_id in assisting:
                         assist_timestamps.append(ts_seconds)
 
+                    if killer_id == participant_id:
+                        involvement = "killer"
+                    elif victim_id == participant_id:
+                        involvement = "victim"
+                    elif participant_id in assisting:
+                        involvement = "assist"
+                    else:
+                        involvement = None
+                    if involvement:
+                        kx, ky = _xy(event.get("position"))
+                        champion_kill_events.append({
+                            "timestamp": ts_seconds,
+                            "involvement": involvement,
+                            "x": kx,
+                            "y": ky,
+                            "killer_id": killer_id,
+                            "victim_id": victim_id,
+                            "assisting_participant_ids": list(assisting),
+                        })
+
                 elif event_type in ("ELITE_MONSTER_KILL", "BUILDING_KILL"):
                     objective_events.append({
                         "type": event_type,
                         "timestamp": ts_seconds,
                         **{k: v for k, v in event.items() if k not in ("type", "timestamp")},
                     })
+                    if event_type == "ELITE_MONSTER_KILL":
+                        mx, my = _xy(event.get("position"))
+                        elite_killer_id = event.get("killerId")
+                        killer_team_id = event.get("killerTeamId")
+                        if killer_team_id is None and isinstance(elite_killer_id, int) and 1 <= elite_killer_id <= 10:
+                            killer_team_id = 100 if elite_killer_id <= 5 else 200
+                        elite_monster_kills.append({
+                            "timestamp": ts_seconds,
+                            "monster_type": event.get("monsterType"),
+                            "monster_sub_type": event.get("monsterSubType"),
+                            "killer_team_id": killer_team_id,
+                            "killer_id": elite_killer_id,
+                            "by_my_team": None if killer_team_id is None else killer_team_id == team_id,
+                            "killed_by_me": elite_killer_id == participant_id,
+                            "assisted_by_me": participant_id
+                            in (event.get("assistingParticipantIds") or []),
+                            "x": mx,
+                            "y": my,
+                        })
 
                 elif event_type == "LEVEL_UP":
                     evt_pid = event.get("participantId")
@@ -414,4 +534,8 @@ class RiotClient:
             skill_level_ups=skill_level_ups,
             level_ups=level_ups,
             opponent_level_ups=opponent_level_ups,
+            cs_timeline=cs_timeline,
+            opponent_timelines=opponent_timelines,
+            champion_kill_events=champion_kill_events,
+            elite_monster_kills=elite_monster_kills,
         )

@@ -11,7 +11,13 @@ from dotenv import load_dotenv
 
 from lol_review.analyzer import analyze_matches
 from lol_review.report import generate_report
-from lol_review.riot_client import RiotClient, is_bot_match, resolve_participant_ids
+from lol_review.riot_client import (
+    RiotClient,
+    is_bot_match,
+    resolve_participant_ids,
+    resolve_team_id,
+    resolve_tracked_opponents,
+)
 
 # packages/lol_review/src/lol_review/cli.py -> packages/lol_review/
 _PACKAGE_ROOT = Path(__file__).parent.parent.parent
@@ -129,6 +135,8 @@ async def _generate_report(
             stats = client.parse_timeline(
                 timeline, match_id, puuid, participant_id,
                 item_data=item_data, opponent_ids=opponent_ids,
+                tracked_opponents=resolve_tracked_opponents(detail, puuid),
+                team_id=resolve_team_id(detail, puuid),
             )
             player_stats.append(stats)
 

@@ -127,6 +127,15 @@ uv run lol-tools review --count 1 --no-open
 - HTML レポート: `packages/lol_review/output/`
 - 最新の JSON: `packages/lol_review/output/latest_findings.json`
 
+JSON の `player_stats` には、試合ごとに Riot の timeline から取った次の時系列が入ります（時刻は試合開始からの秒）。
+
+- `position_timeline` / `jungle_cs_timeline`: 自分の 1 分ごとの位置とジャングル CS
+- `cs_timeline`: 自分の 1 分ごとの総 CS（ミニオン + ジャングル）
+- `opponent_timelines`: 相手ジャングラーとレーン対面の 1 分ごとの位置・総 CS・ジャングル CS
+- `champion_kill_events`: 自分が関わったキル・デス・アシストの時刻・位置と、キラー・アシスト・被害者のどれか
+- `elite_monster_kills`: ドラゴン・ヴォイドグラブ・ヘラルド・バロンなどを倒した時刻・種類・チームと、自分が倒したか・アシストしたか
+- `objective_events`: エリートモンスターと建物の撃破イベント（Riot の値そのまま）
+
 ### 改善アドバイス（ChatGPT プランを利用）
 
 Claude Code / Codex を使わずに、試合データから改善アドバイスを生成します。

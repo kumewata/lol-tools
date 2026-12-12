@@ -28,7 +28,7 @@ LoL の試合レポートデータを分析し、ゲームプレイの改善点�
    ```
    - 出力の前半（`---- input ----` より前）が出力フォーマットと注意事項の正本（`packages/lol_coach/src/lol_coach/prompts/advice.md`）
    - 後半は `latest_findings.json`・練習プランの進捗（`practice status --json` 相当）・対面サマリ（`matchup summary --json` 相当）・前回スナップショットとの比較を圧縮した JSON
-   - 圧縮で落とした項目（位置タイムラインなど）が必要な場合だけ `packages/lol_review/output/latest_findings.json` を直接読む
+   - 圧縮で落とした項目（位置タイムライン、相手 JG・対面の位置と CS の `opponent_timelines`、キル・デスの位置の `champion_kill_events`、エリートモンスターを誰が倒したかの `elite_monster_kills` など）が必要な場合だけ `packages/lol_review/output/latest_findings.json` を直接読む
 4. 正本の「出力フォーマット」と「注意事項」に従ってアドバイスを出力する。出力構成や観点を変えるときは SKILL.md ではなく正本を編集する
 
 エージェントを使わず CLI 単体で同じ助言を生成する場合は、`uv run lol-tools auth chatgpt login` の後に `uv run lol-tools advise` を使う（ユーザーの ChatGPT プラン枠を消費する）。
