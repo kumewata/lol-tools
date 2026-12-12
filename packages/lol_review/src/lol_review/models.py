@@ -66,6 +66,21 @@ class PlayerStats(BaseModel):
     skill_level_ups: list[dict[str, Any]] = []  # {"timestamp": int, "skill": "Q/W/E/R", "type": str}
     level_ups: list[dict[str, Any]] = []  # {"timestamp": int, "level": int}
     opponent_level_ups: list[dict[str, Any]] = []  # {"timestamp": int, "level": int, "participant_id": int}
+    # {"timestamp": int, "cs": int}  cs = minionsKilled + jungleMinionsKilled
+    cs_timeline: list[dict[str, Any]] = []
+    # 相手 JG とレーン対面の 1 分ごとの値:
+    # {"participant_id": int, "champion": str, "role": str,
+    #  "frames": [{"timestamp": int, "x": int|None, "y": int|None, "cs": int|None, "jungle_cs": int|None}]}
+    opponent_timelines: list[dict[str, Any]] = []
+    # 自分が関わった CHAMPION_KILL:
+    # {"timestamp": int, "involvement": "killer"|"assist"|"victim", "x": int|None, "y": int|None,
+    #  "killer_id": int, "victim_id": int, "assisting_participant_ids": list[int]}
+    champion_kill_events: list[dict[str, Any]] = []
+    # 全 ELITE_MONSTER_KILL:
+    # {"timestamp": int, "monster_type": str, "monster_sub_type": str|None, "killer_team_id": int|None,
+    #  "killer_id": int|None, "by_my_team": bool|None (チーム不明なら None),"killed_by_me": bool, "assisted_by_me": bool,
+    #  "x": int|None, "y": int|None}
+    elite_monster_kills: list[dict[str, Any]] = []
 
 
 class ChampionStats(BaseModel):
