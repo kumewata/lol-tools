@@ -78,7 +78,7 @@ class PlayerStats(BaseModel):
     champion_kill_events: list[dict[str, Any]] = []
     # 全 ELITE_MONSTER_KILL:
     # {"timestamp": int, "monster_type": str, "monster_sub_type": str|None, "killer_team_id": int|None,
-    #  "killer_id": int|None, "by_my_team": bool|None (チーム不明なら None),"killed_by_me": bool, "assisted_by_me": bool,
+    #  "killer_id": int|None, "by_my_team": bool|None (チーム不明、または killer_team_id 300 = 誰も取らずに消えたなら None), "killed_by_me": bool, "assisted_by_me": bool,
     #  "x": int|None, "y": int|None}
     elite_monster_kills: list[dict[str, Any]] = []
 
