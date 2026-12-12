@@ -439,7 +439,11 @@ class RiotClient:
                             "monster_sub_type": event.get("monsterSubType"),
                             "killer_team_id": killer_team_id,
                             "killer_id": elite_killer_id,
-                            "by_my_team": None if killer_team_id is None else killer_team_id == team_id,
+                            # killerTeamId 300 (killerId 0) is the neutral team: the monster
+                            # despawned (herald at 19:45, grubs at 14:45) and nobody took it.
+                            "by_my_team": (
+                                killer_team_id == team_id if killer_team_id in (100, 200) else None
+                            ),
                             "killed_by_me": elite_killer_id == participant_id,
                             "assisted_by_me": participant_id
                             in (event.get("assistingParticipantIds") or []),

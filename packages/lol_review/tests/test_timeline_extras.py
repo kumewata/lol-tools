@@ -235,6 +235,20 @@ class TestEliteMonsterKills:
         kills = RiotClient("k").parse_timeline(timeline, "m", "me", 2).elite_monster_kills
         assert [(e["killer_team_id"], e["by_my_team"]) for e in kills] == [(200, False), (None, None)]
 
+    def test_neutral_team_despawn_is_not_enemy(self):
+        # Real data: a herald nobody took is reported at 19:45 with killerId 0 and killerTeamId 300.
+        timeline = {"info": {"frames": [{
+            "timestamp": 0,
+            "participantFrames": {},
+            "events": [{"type": "ELITE_MONSTER_KILL", "timestamp": 1185000, "bounty": 0, "killerId": 0,
+                        "killerTeamId": 300, "monsterType": "RIFTHERALD",
+                        "position": {"x": 4938, "y": 10383}}],
+        }]}}
+        kill = RiotClient("k").parse_timeline(timeline, "m", "me", 2).elite_monster_kills[0]
+        assert kill["killer_team_id"] == 300
+        assert kill["by_my_team"] is None
+        assert kill["killed_by_me"] is False
+
     def test_objective_events_still_carry_raw_event(self):
         elites = [e for e in _parse().objective_events if e["type"] == "ELITE_MONSTER_KILL"]
         assert elites[0]["killerTeamId"] == 100

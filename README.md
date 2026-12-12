@@ -133,7 +133,7 @@ JSON の `player_stats` には、試合ごとに Riot の timeline から取っ�
 - `cs_timeline`: 自分の 1 分ごとの総 CS（ミニオン + ジャングル）
 - `opponent_timelines`: 相手ジャングラーとレーン対面の 1 分ごとの位置・総 CS・ジャングル CS
 - `champion_kill_events`: 自分が関わったキル・デス・アシストの時刻・位置と、キラー・アシスト・被害者のどれか
-- `elite_monster_kills`: ドラゴン・ヴォイドグラブ・ヘラルド・バロンなどを倒した時刻・種類・チームと、自分が倒したか・アシストしたか
+- `elite_monster_kills`: ドラゴン・ヴォイドグラブ・ヘラルド・バロンなどを倒した時刻・種類・チームと、自分が倒したか・アシストしたか。誰も取らずに消えたヘラルドやグラブも `killer_team_id: 300` で入り、そのときの `by_my_team` は `null` になる
 - `objective_events`: エリートモンスターと建物の撃破イベント（Riot の値そのまま）
 
 ### 改善アドバイス（ChatGPT プランを利用）
