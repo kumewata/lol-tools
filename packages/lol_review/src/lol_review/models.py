@@ -33,6 +33,12 @@ class MatchSummary(BaseModel):
     damage_magical: int = Field(default=0, ge=0)
     damage_true: int = Field(default=0, ge=0)
     game_version: str = ""
+    # 自分のルーン（participant.perks）。古い findings や perks の無い試合は None:
+    # {"keystone": {"id": int, "name": str|None, "name_ja": str|None}|None,
+    #  "primary_style": {...}|None, "sub_style": {...}|None,
+    #  "primary_selections": [{...}], "sub_selections": [{...}],  # primary_selections[0] がキーストーン
+    #  "stat_shards": {"offense": int|None, "flex": int|None, "defense": int|None}}  # ID のみ
+    runes: dict[str, Any] | None = None
 
     @computed_field  # type: ignore[misc]
     @property

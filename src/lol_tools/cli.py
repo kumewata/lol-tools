@@ -18,6 +18,7 @@ from rich.console import Console
 from lol_vod_analyzer.main import app as vod_app
 from lol_vod_analyzer.system_tools import install_hint
 from lol_tools.matchup import app as matchup_app
+from lol_tools.runes import app as runes_app
 from lol_tools.coach import auth_app
 
 try:
@@ -56,6 +57,7 @@ replay_app = typer.Typer(help="自分のリプレイ動画分析")
 # Mount subcommands
 app.add_typer(vod_app, name="vod", help="動画分析（解説動画・プレイ動画）")
 app.add_typer(matchup_app, name="matchup", help="対面・ピック傾向サマリ")
+app.add_typer(runes_app, name="runes", help="ルーン（キーストーン）別の比較")
 app.add_typer(replay_app, name="replay", help="自分のリプレイ動画分析")
 app.add_typer(auth_app, name="auth", help="外部サービスへのログイン（ChatGPT）")
 if dashboard_app is not None:
