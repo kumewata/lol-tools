@@ -108,6 +108,7 @@ class TestReviewSkipsBotMatches:
         client = RiotClient(api_key="test-api-key")
         client.get_puuid = AsyncMock(return_value=MY_PUUID)
         client.get_item_data = AsyncMock(return_value={})
+        client.get_rune_data = AsyncMock(return_value={})
         client.get_match_ids = AsyncMock(return_value=list(matches))
         client.get_match_detail = AsyncMock(side_effect=lambda mid: matches[mid])
         client.get_match_timeline = AsyncMock(side_effect=_timeline)

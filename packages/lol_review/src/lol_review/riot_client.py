@@ -109,6 +109,68 @@ def _total_cs(participant_frame: dict) -> int | None:
     return None
 
 
+def build_rune_names(trees_en: list[dict], trees_ja: list[dict]) -> dict[int, dict[str, str]]:
+    """Map rune and rune-tree IDs to {"name", "name_ja"} from runesReforged.json (en_US / ja_JP)."""
+    names: dict[int, dict[str, str]] = {}
+
+    def _walk(trees: list[dict], field: str) -> None:
+        for tree in trees:
+            names.setdefault(tree["id"], {})[field] = tree.get("name", "")
+            for slot in tree.get("slots", []):
+                for rune in slot.get("runes", []):
+                    names.setdefault(rune["id"], {})[field] = rune.get("name", "")
+
+    _walk(trees_en, "name")
+    _walk(trees_ja, "name_ja")
+    return names
+
+
+def _rune_entry(rune_id: int | None, rune_names: dict[int, dict[str, str]]) -> dict | None:
+    if not isinstance(rune_id, int):
+        return None
+    names = rune_names.get(rune_id, {})
+    return {"id": rune_id, "name": names.get("name"), "name_ja": names.get("name_ja")}
+
+
+def parse_runes(perks: object, rune_names: dict[int, dict[str, str]] | None = None) -> dict | None:
+    """Extract my runes from a match-v5 ParticipantDto.perks.
+
+    Returns None when perks is missing. Keystone is the first selection of the
+    primary style. Stat shards are kept as IDs: runesReforged.json has no names for them.
+    """
+    if not isinstance(perks, dict):
+        return None
+    styles = [s for s in perks.get("styles") or [] if isinstance(s, dict)]
+    if not styles:
+        return None
+    rune_names = rune_names or {}
+    primary = next((s for s in styles if s.get("description") == "primaryStyle"), styles[0])
+    sub = next(
+        (s for s in styles if s.get("description") == "subStyle"),
+        next((s for s in styles if s is not primary), None),
+    )
+
+    def _selections(style: dict | None) -> list[dict]:
+        if style is None:
+            return []
+        return [
+            entry
+            for sel in style.get("selections") or []
+            if isinstance(sel, dict) and (entry := _rune_entry(sel.get("perk"), rune_names))
+        ]
+
+    primary_selections = _selections(primary)
+    stat = perks.get("statPerks") if isinstance(perks.get("statPerks"), dict) else {}
+    return {
+        "keystone": primary_selections[0] if primary_selections else None,
+        "primary_style": _rune_entry(primary.get("style"), rune_names),
+        "sub_style": _rune_entry(sub.get("style"), rune_names) if sub else None,
+        "primary_selections": primary_selections,
+        "sub_selections": _selections(sub),
+        "stat_shards": {k: stat.get(k) for k in ("offense", "flex", "defense")},
+    }
+
+
 ACCOUNT_BASE = "https://asia.api.riotgames.com"
 MATCH_BASE = "https://asia.api.riotgames.com"
 
@@ -209,12 +271,31 @@ class RiotClient:
             result[item_id] = {"name": name, "type": item_type}
         return result
 
+    async def get_rune_data(self) -> dict[int, dict[str, str]]:
+        """Fetch rune / rune-tree ID -> {name, name_ja} from Data Dragon runesReforged.json."""
+        resp = await self._request(
+            "GET", "https://ddragon.leagueoflegends.com/api/versions.json"
+        )
+        version = resp.json()[0]
+        base = f"https://ddragon.leagueoflegends.com/cdn/{version}/data"
+        trees_en = (await self._request("GET", f"{base}/en_US/runesReforged.json")).json()
+        trees_ja = (await self._request("GET", f"{base}/ja_JP/runesReforged.json")).json()
+        return build_rune_names(trees_en, trees_ja)
+
     # ------------------------------------------------------------------
     # Parsing helpers
     # ------------------------------------------------------------------
 
-    def parse_match_summary(self, match_data: dict, puuid: str) -> MatchSummary:
-        """Extract a MatchSummary for the given PUUID from match detail JSON."""
+    def parse_match_summary(
+        self,
+        match_data: dict,
+        puuid: str,
+        rune_data: dict[int, dict[str, str]] | None = None,
+    ) -> MatchSummary:
+        """Extract a MatchSummary for the given PUUID from match detail JSON.
+
+        rune_data: from get_rune_data; rune names stay None when omitted.
+        """
         info = match_data["info"]
         match_id: str = match_data["metadata"]["matchId"]
 
@@ -291,6 +372,7 @@ class RiotClient:
             damage_magical=damage_magical,
             damage_true=damage_true,
             game_version=game_version,
+            runes=parse_runes(participant.get("perks"), rune_data),
         )
 
     def parse_timeline(

@@ -102,6 +102,9 @@ async def _generate_report(
         click.echo("アイテムデータを取得中...")
         item_data = await client.get_item_data()
 
+        click.echo("ルーンデータを取得中...")
+        rune_data = await client.get_rune_data()
+
         click.echo(f"マッチ履歴を取得中 (最大 {count} 件)...")
         match_ids = await client.get_match_ids(puuid, count, queue_type=queue_type)
         click.echo(f"{len(match_ids)} 件のマッチを取得しました。")
@@ -120,7 +123,7 @@ async def _generate_report(
                 bot_match_count += 1
                 continue
 
-            summary = client.parse_match_summary(detail, puuid)
+            summary = client.parse_match_summary(detail, puuid, rune_data=rune_data)
 
             # Skip remakes (< 5 minutes)
             if summary.game_duration_seconds < 300:

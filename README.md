@@ -136,6 +136,43 @@ JSON の `player_stats` には、試合ごとに Riot の timeline から取っ�
 - `elite_monster_kills`: ドラゴン・ヴォイドグラブ・ヘラルド・バロンなどを倒した時刻・種類・チームと、自分が倒したか・アシストしたか。誰も取らずに消えたヘラルドやグラブも `killer_team_id: 300` で入り、そのときの `by_my_team` は `null` になる
 - `objective_events`: エリートモンスターと建物の撃破イベント（Riot の値そのまま）
 
+`matches` には、試合ごとに自分のルーンが `runes` として入ります。
+
+- `keystone`: キーストーンの ID と英語名・日本語名（例 `{"id": 8112, "name": "Electrocute", "name_ja": "電撃"}`）。名前は Data Dragon の `runesReforged.json` から取る
+- `primary_style` / `sub_style`: メイン・サブのツリー
+- `primary_selections` / `sub_selections`: 選んだルーン（`primary_selections` の先頭がキーストーン）
+- `stat_shards`: ステータスシャードの ID（`offense` / `flex` / `defense`）。`runesReforged.json` に名前が無いため ID のみ
+
+### ルーン別の比較
+
+キーストーンごとに、ドラフトとランク（ソロ・フレックス）を分けて並べます。
+
+```bash
+# タロン JG の試合を、電撃とフリートフットワークで比べる
+uv run lol-tools runes compare --champion Talon --role JUNGLE
+
+# JSON で出す
+uv run lol-tools runes compare --champion Talon --role JUNGLE --json
+```
+
+出す値は、試合数・勝敗、K/D/A の平均、Lv4 到達の中央値、ジャングル CS @10/@15/@20 の平均、10〜20 分のジャングル CS の増加、時間帯ごとのデス（0〜10・10〜15・15〜25・25 分〜）、3〜10 分にジャングル CS が 1 分増えなかった分数、15 分までのキル関与（キルとアシストの数）です。
+20 分に届かなかった試合は、@20 と 10〜20 分の増加から外します。
+
+#### 過去の試合にルーンを入れる（取り直し）
+
+ルーンを保存する前に作った `latest_findings.json` には `runes` が無く、比較では「不明（ルーン未取得）」に入ります。
+`review` は毎回 Riot API から試合を取り直すので、比べたい試合が入る件数で取り直せば入ります。
+
+```bash
+# 例: 直近 100 試合を取り直す（RIOT_API_KEY が要る）
+uv run lol-tools review --count 100 --no-open
+uv run lol-tools runes compare --champion Talon --role JUNGLE
+```
+
+Riot API の試合 ID 一覧は 1 回で 100 件までなので、取り直せるのは直近 100 試合までです。
+それより前の試合にはルーンは入りません。
+この変更より前に作った `findings_*.json` スナップショットも、書き換わらないのでルーンは無いままです。
+
 ### 改善アドバイス（ChatGPT プランを利用）
 
 Claude Code / Codex を使わずに、試合データから改善アドバイスを生成します。
@@ -387,6 +424,7 @@ uv run pytest
 
 - 統一入口: `uv run lol-tools`
 - 試合データ分析: `review`
+- ルーン（キーストーン）別の比較: `runes compare`
 - 自分のリプレイ動画分析: `replay analyze <動画パス>`
 - 動画分析: `vod analyze`
 - 解説動画分析: `vod analyze <YouTube URL> --mode commentary`
