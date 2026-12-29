@@ -109,6 +109,84 @@ def _total_cs(participant_frame: dict) -> int | None:
     return None
 
 
+# Summoner's Rift turrets that have plates: (owner teamId, towerType, x, y).
+# Coordinates and types are those of BUILDING_KILL in real matches (patches 16.22-16.24).
+_PLATED_TURRETS = (
+    (100, "OUTER_TURRET", 981, 10441),
+    (100, "INNER_TURRET", 1512, 6699),
+    (100, "BASE_TURRET", 1169, 4287),
+    (100, "OUTER_TURRET", 5846, 6396),
+    (100, "INNER_TURRET", 5048, 4812),
+    (100, "BASE_TURRET", 3651, 3696),
+    (100, "OUTER_TURRET", 10504, 1029),
+    (100, "INNER_TURRET", 6919, 1483),
+    (100, "BASE_TURRET", 4281, 1253),
+    (200, "OUTER_TURRET", 4318, 13875),
+    (200, "INNER_TURRET", 7943, 13411),
+    (200, "BASE_TURRET", 10481, 13650),
+    (200, "OUTER_TURRET", 8955, 8510),
+    (200, "INNER_TURRET", 9767, 10113),
+    (200, "BASE_TURRET", 11134, 11207),
+    (200, "OUTER_TURRET", 13866, 4505),
+    (200, "INNER_TURRET", 13327, 8226),
+    (200, "BASE_TURRET", 13624, 10572),
+)
+_TURRET_MATCH_RADIUS = 300  # reported coordinates of one turret differ by up to ~15
+
+
+def _turret_at(x: int | None, y: int | None) -> tuple[int | None, str | None]:
+    """Return (owner teamId, towerType) of the turret at a position, or (None, None)."""
+    if x is None or y is None:
+        return None, None
+    for owner, tower_type, tx, ty in _PLATED_TURRETS:
+        if abs(x - tx) <= _TURRET_MATCH_RADIUS and abs(y - ty) <= _TURRET_MATCH_RADIUS:
+            return owner, tower_type
+    return None, None
+
+
+def _parse_plate_event(event: dict, participant_id: int, team_id: int) -> dict:
+    """Convert a TURRET_PLATE_DESTROYED event.
+
+    teamId is the turret's owner, as in BUILDING_KILL. The position decides the
+    owner when it matches a known turret, because it does not depend on that reading.
+    """
+    x, y = _xy(event.get("position"))
+    owner, tower_type = _turret_at(x, y)
+    if owner is None and event.get("teamId") in (100, 200):
+        owner = event["teamId"]
+    killer_id = event.get("killerId")
+    has_killer = isinstance(killer_id, int) and 1 <= killer_id <= 10
+    return {
+        "timestamp": event.get("timestamp", 0) // 1000,
+        "lane": event.get("laneType"),
+        "tower_type": tower_type,
+        "tower_team_id": owner,
+        "by_my_team": owner != team_id if owner is not None else None,
+        "killer_id": killer_id,
+        # killerId 0 names no champion, so it does not prove I was not involved.
+        "killed_by_me": killer_id == participant_id if has_killer else None,
+        "assisting_participant_ids": event.get("assistingParticipantIds"),
+        "x": x,
+        "y": y,
+    }
+
+
+def parse_objective_stats(participant: dict) -> dict[str, int | None]:
+    """Extract my end-of-game objective totals from a match-v5 ParticipantDto."""
+    challenges = participant.get("challenges")
+    if not isinstance(challenges, dict):
+        challenges = {}
+    return {
+        "damage_to_turrets": participant.get("damageDealtToTurrets"),
+        "damage_to_epic_monsters": participant.get("damageDealtToEpicMonsters"),
+        "turret_kills": participant.get("turretKills"),
+        "turret_takedowns": participant.get("turretTakedowns"),
+        "turret_plates_taken": challenges.get("turretPlatesTaken"),
+        "objectives_stolen": participant.get("objectivesStolen"),
+        "objectives_stolen_assists": participant.get("objectivesStolenAssists"),
+    }
+
+
 def build_rune_names(trees_en: list[dict], trees_ja: list[dict]) -> dict[int, dict[str, str]]:
     """Map rune and rune-tree IDs to {"name", "name_ja"} from runesReforged.json (en_US / ja_JP)."""
     names: dict[int, dict[str, str]] = {}
@@ -373,6 +451,7 @@ class RiotClient:
             damage_true=damage_true,
             game_version=game_version,
             runes=parse_runes(participant.get("perks"), rune_data),
+            objective_stats=parse_objective_stats(participant),
         )
 
     def parse_timeline(
@@ -399,6 +478,7 @@ class RiotClient:
         cs_timeline: list[dict] = []
         champion_kill_events: list[dict] = []
         elite_monster_kills: list[dict] = []
+        turret_plate_events: list[dict] = []
         opponent_timelines: list[dict] = [
             {**o, "frames": []} for o in (tracked_opponents or [])
         ]
@@ -533,6 +613,9 @@ class RiotClient:
                             "y": my,
                         })
 
+                elif event_type == "TURRET_PLATE_DESTROYED":
+                    turret_plate_events.append(_parse_plate_event(event, participant_id, team_id))
+
                 elif event_type == "LEVEL_UP":
                     evt_pid = event.get("participantId")
                     level = event.get("level", 0)
@@ -624,4 +707,7 @@ class RiotClient:
             opponent_timelines=opponent_timelines,
             champion_kill_events=champion_kill_events,
             elite_monster_kills=elite_monster_kills,
+            participant_id=participant_id,
+            team_id=team_id,
+            turret_plate_events=turret_plate_events,
         )
