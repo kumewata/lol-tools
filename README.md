@@ -134,7 +134,24 @@ JSON の `player_stats` には、試合ごとに Riot の timeline から取っ�
 - `opponent_timelines`: 相手ジャングラーとレーン対面の 1 分ごとの位置・総 CS・ジャングル CS
 - `champion_kill_events`: 自分が関わったキル・デス・アシストの時刻・位置と、キラー・アシスト・被害者のどれか
 - `elite_monster_kills`: ドラゴン・ヴォイドグラブ・ヘラルド・バロンなどを倒した時刻・種類・チームと、自分が倒したか・アシストしたか。誰も取らずに消えたヘラルドやグラブも `killer_team_id: 300` で入り、そのときの `by_my_team` は `null` になる
-- `objective_events`: エリートモンスターと建物の撃破イベント（Riot の値そのまま）
+- `objective_events`: エリートモンスターと建物の撃破イベント（Riot の値そのまま）。`BUILDING_KILL` の `teamId` は壊された側のチーム
+- `turret_plate_events`: 両チームのタワープレートの破壊。時刻・レーン（`lane`）・タワーの種類（`tower_type`）・位置と、次の値が入る
+  - `tower_team_id`: タワーの持ち主（プレートを失った側）のチーム
+  - `by_my_team`: 相手タワーのプレートなら `true`、自分のチームのタワーなら `false`
+  - `killed_by_me`: 自分が壊したか。Riot が壊した人を記録していない（`killer_id` が 0）ときは `null`
+  - `assisting_participant_ids`: アシストした参加者の番号。Riot の応答に無ければ `null`
+- `participant_id` / `team_id`: 自分の参加者番号（1〜10）とチーム番号（100 / 200）。上のイベントの `killerId` などと突き合わせるときに使う
+
+`matches` の `objective_stats` には、自分のオブジェクト関連の試合合計が入ります。
+Riot の応答に無い値は `null` になります。
+
+- `damage_to_turrets` / `damage_to_epic_monsters`: タワーとエピックモンスターに与えたダメージ
+- `turret_kills` / `turret_takedowns`: タワーにとどめを刺した数と、破壊に関わった数
+- `turret_plates_taken`: 取ったプレートの数（Riot の `challenges.turretPlatesTaken`）
+- `objectives_stolen` / `objectives_stolen_assists`: オブジェクトのスティールと、そのアシストの数
+
+`turret_plate_events`、`participant_id`、`team_id`、`objective_stats` は、これらを足す前に作った JSON には入っていません。
+`review` は毎回 Riot API から取り直すので、対象の試合が入る件数（最大で直近 100 試合）で実行し直せば入ります。
 
 `matches` には、試合ごとに自分のルーンが `runes` として入ります。
 

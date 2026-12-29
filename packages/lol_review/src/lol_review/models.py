@@ -39,6 +39,10 @@ class MatchSummary(BaseModel):
     #  "primary_selections": [{...}], "sub_selections": [{...}],  # primary_selections[0] がキーストーン
     #  "stat_shards": {"offense": int|None, "flex": int|None, "defense": int|None}}  # ID のみ
     runes: dict[str, Any] | None = None
+    # 自分のオブジェクト関連の試合合計。古い findings は None。Riot の応答に無い値も None:
+    # {"damage_to_turrets", "damage_to_epic_monsters", "turret_kills", "turret_takedowns",
+    #  "turret_plates_taken", "objectives_stolen", "objectives_stolen_assists"}: int|None
+    objective_stats: dict[str, Any] | None = None
 
     @computed_field  # type: ignore[misc]
     @property
@@ -87,6 +91,16 @@ class PlayerStats(BaseModel):
     #  "killer_id": int|None, "by_my_team": bool|None (チーム不明、または killer_team_id 300 = 誰も取らずに消えたなら None), "killed_by_me": bool, "assisted_by_me": bool,
     #  "x": int|None, "y": int|None}
     elite_monster_kills: list[dict[str, Any]] = []
+    # 自分の参加者番号（1〜10）とチーム番号（100/200）。古い findings は None
+    participant_id: int | None = None
+    team_id: int | None = None
+    # 両チームの TURRET_PLATE_DESTROYED。古い findings は None（[] は「プレートが 1 枚も壊れなかった」）:
+    # {"timestamp": int, "lane": "TOP_LANE"|"MID_LANE"|"BOT_LANE"|None,
+    #  "tower_type": "OUTER_TURRET"|"INNER_TURRET"|"BASE_TURRET"|None (座標から判定),
+    #  "tower_team_id": int|None (タワーの持ち主), "by_my_team": bool|None (相手タワーのプレートなら True),
+    #  "killer_id": int|None, "killed_by_me": bool|None (killer_id が 0 か無いなら None),
+    #  "assisting_participant_ids": list[int]|None (Riot が送らなければ None), "x": int|None, "y": int|None}
+    turret_plate_events: list[dict[str, Any]] | None = None
 
 
 class ChampionStats(BaseModel):
