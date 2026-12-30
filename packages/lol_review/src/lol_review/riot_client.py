@@ -187,6 +187,30 @@ def parse_objective_stats(participant: dict) -> dict[str, int | None]:
     }
 
 
+def _scuttle_kills(participant: dict | None) -> dict[str, int | None]:
+    challenges = (participant or {}).get("challenges")
+    if not isinstance(challenges, dict):
+        challenges = {}
+    return {
+        "initial": challenges.get("initialCrabCount"),
+        "total": challenges.get("scuttleCrabKills"),
+    }
+
+
+def parse_scuttle_stats(match_data: dict, puuid: str) -> dict[str, dict[str, int | None]]:
+    """Extract Rift Scuttler kills by me and by the enemy jungler from match detail JSON."""
+    participants = match_data["info"]["participants"]
+    me = next(p for p in participants if p["puuid"] == puuid)
+    enemy_jungler = next(
+        (
+            p for p in participants
+            if p["teamId"] != me["teamId"] and p.get("teamPosition") == "JUNGLE"
+        ),
+        None,
+    )
+    return {"me": _scuttle_kills(me), "enemy_jungler": _scuttle_kills(enemy_jungler)}
+
+
 def build_rune_names(trees_en: list[dict], trees_ja: list[dict]) -> dict[int, dict[str, str]]:
     """Map rune and rune-tree IDs to {"name", "name_ja"} from runesReforged.json (en_US / ja_JP)."""
     names: dict[int, dict[str, str]] = {}
@@ -452,6 +476,7 @@ class RiotClient:
             game_version=game_version,
             runes=parse_runes(participant.get("perks"), rune_data),
             objective_stats=parse_objective_stats(participant),
+            scuttle_stats=parse_scuttle_stats(match_data, puuid),
         )
 
     def parse_timeline(

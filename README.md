@@ -150,7 +150,16 @@ Riot の応答に無い値は `null` になります。
 - `turret_plates_taken`: 取ったプレートの数（Riot の `challenges.turretPlatesTaken`）
 - `objectives_stolen` / `objectives_stolen_assists`: オブジェクトのスティールと、そのアシストの数
 
-`turret_plate_events`、`participant_id`、`team_id`、`objective_stats` は、これらを足す前に作った JSON には入っていません。
+`matches` の `scuttle_stats` には、リフトスカトルを倒した数が、自分（`me`）と相手ジャングラー（`enemy_jungler`）に分かれて入ります。
+どちらも次の 2 つの値を持ちます。
+
+- `initial`: 最初に湧く 2 匹のうち倒した数（0〜2、Riot の `challenges.initialCrabCount`）
+- `total`: 試合を通して倒した数（Riot の `challenges.scuttleCrabKills`）
+
+`0` は「取れなかった」、`null` は「Riot の応答に値が無い」または「相手ジャングラーが分からない」です。
+スカトルのいないアリーナなどでも Riot は `0` を返すので、割合を出すときは `role` が `JUNGLE` の試合に絞ってください。
+
+`turret_plate_events`、`participant_id`、`team_id`、`objective_stats`、`scuttle_stats` は、これらを足す前に作った JSON には入っていません。
 `review` は毎回 Riot API から取り直すので、対象の試合が入る件数（最大で直近 100 試合）で実行し直せば入ります。
 
 `matches` には、試合ごとに自分のルーンが `runes` として入ります。
