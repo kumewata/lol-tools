@@ -43,6 +43,10 @@ class MatchSummary(BaseModel):
     # {"damage_to_turrets", "damage_to_epic_monsters", "turret_kills", "turret_takedowns",
     #  "turret_plates_taken", "objectives_stolen", "objectives_stolen_assists"}: int|None
     objective_stats: dict[str, Any] | None = None
+    # リフトスカトルを倒した数。古い findings は None。Riot の応答に無い値も None（0 は「取れなかった」）:
+    # {"me": {"initial": int|None (最初に湧く 2 匹のうち), "total": int|None (試合合計)},
+    #  "enemy_jungler": {同じ形。相手 JG が分からなければ両方 None}}
+    scuttle_stats: dict[str, Any] | None = None
 
     @computed_field  # type: ignore[misc]
     @property
